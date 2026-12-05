@@ -9,6 +9,8 @@ import { DESIGN_CATEGORIES, type CatalogDesign } from "@/lib/designCatalog";
 import { deleteSavedDesign, listSavedDesigns, loadDesign, saveDesign, type SavedDesignSummary } from "@/lib/savedDesigns";
 import { Icon, type IconName } from "./icons";
 import { SHIRT_TYPES, ShirtTypeIcon, type ShirtTypeId } from "./shirtTypes";
+import IdCardEditor from "./IdCardEditor";
+import LanyardEditor from "./LanyardEditor";
 
 type SheetName = "edit" | "help" | "order" | "saved";
 type ToolName = "color" | "add" | "types" | "designs" | "text" | "upload" | "saved" | "spin" | "help";
@@ -22,7 +24,7 @@ const CUSTOM_UPLOAD_COUNT_KEY = "mockwear-custom-upload-count-v1";
 const OWNER_WHATSAPP = (process.env.NEXT_PUBLIC_OWNER_WHATSAPP ?? "917470578448").replace(/\D/g, "");
 const TOOLS: { name: ToolName; label: string; icon: IconName }[] = [
   { name: "color", label: "Color", icon: "color" },
-  { name: "types", label: "Types", icon: "shirt" },
+  { name: "types", label: "Products", icon: "products" },
   { name: "designs", label: "Designs", icon: "designs" },
   { name: "add", label: "Add", icon: "add" },
   { name: "text", label: "Text", icon: "text" },
@@ -37,6 +39,37 @@ const SHEET_TITLE: Record<SheetName, string> = {
   saved: "Save & load designs",
 };
 type UploadAccess = "checking" | "customer" | "admin";
+
+type ProductId = "tshirt" | "idcard" | "lanyard";
+const PRODUCTS: { id: ProductId; label: string; hint: string; ready: boolean }[] = [
+  { id: "tshirt", label: "T-Shirt", hint: "14 types available", ready: true },
+  { id: "idcard", label: "ID Card", hint: "3D editor available", ready: true },
+  { id: "lanyard", label: "Lanyard", hint: "3D editor available", ready: true },
+];
+
+function ProductIcon({ id }: { id: ProductId }) {
+  if (id === "tshirt") return <ShirtTypeIcon id="crew-neck" />;
+  if (id === "idcard") {
+    return (
+      <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="size-full">
+        <rect x="13" y="5" width="22" height="38" rx="3" />
+        <rect x="21" y="8.5" width="6" height="2.5" rx="1.2" />
+        <circle cx="24" cy="21" r="5" />
+        <path d="M16.5 34c1.2-3.2 4-4.8 7.5-4.8s6.3 1.6 7.5 4.8" />
+        <path d="M17.5 39h13" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="size-full">
+      <path d="M12 5l12 20M36 5L24 25" />
+      <path d="M24 25v4" />
+      <rect x="20" y="29" width="8" height="5" rx="1.5" />
+      <rect x="15" y="34" width="18" height="10" rx="2.5" />
+      <circle cx="24" cy="39" r="1.6" />
+    </svg>
+  );
+}
 
 function readCustomUploadCount() {
   const savedCount = localStorage.getItem(CUSTOM_UPLOAD_COUNT_KEY);
@@ -141,6 +174,9 @@ export default function Mockwear() {
   const [designsOpen, setDesignsOpen] = useState(false);
   const [asidePanel, setAsidePanel] = useState<AsidePanelName | null>(null);
   const [shirtType, setShirtType] = useState<ShirtTypeId | null>(null);
+  const [product, setProduct] = useState<ProductId | null>(null);
+  const [idCardOpen, setIdCardOpen] = useState(false);
+  const [lanyardOpen, setLanyardOpen] = useState(false);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [sel, setSel] = useState<SelInfo | null>(null);
@@ -742,7 +778,8 @@ export default function Mockwear() {
         ? `Delivery address: ${orderAddress.trim()}`
         : "Fulfillment: Customer shop visit / pickup";
       const message = [
-        "New T-Shirt Mockup Order",
+        "New Mockup Order",
+        "Product: T-Shirt",
         `Name: ${name}`,
         `Phone: ${phone}`,
         `Size: ${orderSize}`,
@@ -861,30 +898,94 @@ export default function Mockwear() {
       </div>
     </div>
   );
-  const typesPanelContent = (
-    <div className="grid grid-cols-2 gap-2.5">
-      {SHIRT_TYPES.map((type) => (
+  const typesPanelContent = product === null ? (
+    <div className="grid grid-cols-1 gap-2.5">
+      {PRODUCTS.map((item) => (
         <button
-          key={type.id}
+          key={item.id}
           type="button"
-          aria-pressed={shirtType === type.id}
           onClick={() => {
-            setShirtType(type.id);
-            setSheet(null);
-            setAsidePanel(null);
-            setDesignsOpen(true);
-            showToast(`${type.label} selected. Ab design chunein`);
+            setProduct(item.id);
+            if (item.id === "idcard") {
+              setIdCardOpen(true);
+              setAsidePanel(null);
+            }
+            if (item.id === "lanyard") {
+              setLanyardOpen(true);
+              setAsidePanel(null);
+            }
           }}
-          className={`flex flex-col items-center gap-1.5 rounded-2xl border p-2.5 transition ${
-            shirtType === type.id
-              ? "border-[#8a45ff] bg-[#661cff]/20 text-white shadow-[0_0_18px_#702aff33]"
-              : "border-[#292c40] bg-[#171927] text-[#d8d9eb] hover:border-[#8a45ff]"
-          }`}
+          className="flex items-center gap-3 rounded-2xl border border-[#292c40] bg-[#171927] p-3 text-left text-[#d8d9eb] transition hover:border-[#8a45ff] hover:shadow-[0_0_18px_#702aff33]"
         >
-          <span className="size-16"><ShirtTypeIcon id={type.id} /></span>
-          <span className="text-center text-[11px] font-semibold leading-tight">{type.label}</span>
+          <span className="size-14 shrink-0 text-[#c9a8ff]"><ProductIcon id={item.id} /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-bold text-white">{item.label}</span>
+            <span className="block text-[11px] text-[#9092a8]">{item.hint}</span>
+          </span>
         </button>
       ))}
+    </div>
+  ) : (
+    <div className="space-y-3">
+      <button
+        type="button"
+        onClick={() => setProduct(null)}
+        className="text-[11px] font-semibold text-[#aeb0c4] underline underline-offset-2 hover:text-white"
+      >
+        ← All products
+      </button>
+      {product === "tshirt" ? (
+        <div className="grid grid-cols-2 gap-2.5">
+          {SHIRT_TYPES.map((type) => (
+            <button
+              key={type.id}
+              type="button"
+              aria-pressed={shirtType === type.id}
+              onClick={() => {
+                setShirtType(type.id);
+                setSheet(null);
+                setAsidePanel(null);
+                setDesignsOpen(true);
+                showToast(`${type.label} selected. Ab design chunein`);
+              }}
+              className={`flex flex-col items-center gap-1.5 rounded-2xl border p-2.5 transition ${
+                shirtType === type.id
+                  ? "border-[#8a45ff] bg-[#661cff]/20 text-white shadow-[0_0_18px_#702aff33]"
+                  : "border-[#292c40] bg-[#171927] text-[#d8d9eb] hover:border-[#8a45ff]"
+              }`}
+            >
+              <span className="size-16"><ShirtTypeIcon id={type.id} /></span>
+              <span className="text-center text-[11px] font-semibold leading-tight">{type.label}</span>
+            </button>
+          ))}
+        </div>
+      ) : product === "idcard" ? (
+        <button
+          type="button"
+          onClick={() => setIdCardOpen(true)}
+          className="w-full rounded-2xl border border-[#8a45ff] bg-[#661cff]/15 p-4 text-left transition hover:bg-[#661cff]/25"
+        >
+          <span className="mx-auto block size-14 text-[#c9a8ff]"><ProductIcon id="idcard" /></span>
+          <span className="mt-2 block text-center text-sm font-bold text-white">Open 3D card editor</span>
+          <span className="mt-1 block text-center text-xs text-[#b8b9cc]">Edit details, add images, and download</span>
+        </button>
+      ) : product === "lanyard" ? (
+        <button
+          type="button"
+          onClick={() => setLanyardOpen(true)}
+          className="w-full rounded-2xl border border-[#8a45ff] bg-[#661cff]/15 p-4 text-left transition hover:bg-[#661cff]/25"
+        >
+          <span className="mx-auto block size-14 text-[#c9a8ff]"><ProductIcon id="lanyard" /></span>
+          <span className="mt-2 block text-center text-sm font-bold text-white">Open 3D lanyard editor</span>
+          <span className="mt-1 block text-center text-xs text-[#b8b9cc]">Pick a design, add company name &amp; logo, and download</span>
+        </button>
+      ) : (
+        <div className="rounded-2xl border border-dashed border-[#34364a] bg-[#171927] p-6 text-center">
+          <span className="mx-auto block size-16 text-[#c9a8ff]"><ProductIcon id={product} /></span>
+          <p className="mt-3 text-sm font-bold">{PRODUCTS.find((item) => item.id === product)?.label}</p>
+          <p className="mt-1 text-xs text-[#9092a8]">Is product ke types jaldi aa rahe hain.</p>
+        </div>
+      )}
     </div>
   );
   const textPanelContent = (
@@ -1348,10 +1449,10 @@ export default function Mockwear() {
             <div className="flex h-14 shrink-0 items-center justify-between border-b border-[#26283b] px-4">
               <div>
                 <h2 className="text-base font-bold">
-                  {designsOpen ? "Design Library" : asidePanel === "types" ? "Shirt type" : asidePanel === "color" ? "Shirt color" : asidePanel === "add" ? "Add design" : "Add text"}
+                  {designsOpen ? "Design Library" : asidePanel === "types" ? (product === "tshirt" ? "T-Shirt types" : product ? PRODUCTS.find((item) => item.id === product)?.label ?? "Products" : "Products") : asidePanel === "color" ? "Shirt color" : asidePanel === "add" ? "Add design" : "Add text"}
                 </h2>
                 <p className="text-[10px] text-[#9092a8]">
-                  {designsOpen ? `${catalog.length} designs available` : asidePanel === "types" ? "Pehle shirt type chunein, phir design" : asidePanel === "color" ? "Choose a color for your shirt" : asidePanel === "add" ? "Upload custom artwork" : "Personalize your shirt"}
+                  {designsOpen ? `${catalog.length} designs available` : asidePanel === "types" ? (product === null ? "Pehle product chunein" : product === "tshirt" ? "Shirt type chunein, phir design" : "Coming soon") : asidePanel === "color" ? "Choose a color for your shirt" : asidePanel === "add" ? "Upload custom artwork" : "Personalize your shirt"}
                 </p>
               </div>
               <IconBtn
@@ -1371,7 +1472,7 @@ export default function Mockwear() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => { setDesignsOpen(false); setAsidePanel("types"); }}
+                  onClick={() => { setDesignsOpen(false); setProduct("tshirt"); setAsidePanel("types"); }}
                   className="text-[10px] font-semibold text-[#aeb0c4] underline underline-offset-2 hover:text-white"
                 >
                   Change
@@ -1649,6 +1750,9 @@ export default function Mockwear() {
         )}
 
       </main>
+
+      {lanyardOpen && <LanyardEditor onBack={() => { setLanyardOpen(false); setProduct(null); setAsidePanel("types"); }} />}
+      {idCardOpen && <IdCardEditor onBack={() => { setIdCardOpen(false); setProduct(null); setAsidePanel("types"); }} />}
 
       {tryOnOpen && (
         <div

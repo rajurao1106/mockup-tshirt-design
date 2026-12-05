@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 const paths: Record<string, ReactNode> = {
   back: <path d="M15 5l-7 7 7 7" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
+  products: <path d="M21 8l-9-5-9 5v8l9 5 9-5V8zM3 8l9 5 9-5M12 13v8M7.5 5.5l9 5" />,
   shirt: <path d="M8.5 3 3 6l2.2 4.2L7.5 9v11.5h9V9l2.3 1.2L21 6l-5.5-3a3.6 3.6 0 0 1-7 0z" />,
   undo: <path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3" />,
   redo: <path d="M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3" />,
