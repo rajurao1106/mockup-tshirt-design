@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import * as THREE from "three";
-import { ArrowLeft, Download, FileSpreadsheet, ImagePlus, RotateCcw, Search, Trash2, Upload, Users } from "lucide-react";
+import { ArrowLeft, Download, FileSpreadsheet, ImagePlus, RotateCcw, Search, Trash2, Upload, Users, ZoomIn, ZoomOut } from "lucide-react";
 import * as XLSX from "xlsx"; // npm install xlsx
 import JSZip from "jszip"; // npm install jszip
 
@@ -370,6 +370,7 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textureRef = useRef<THREE.CanvasTexture | null>(null);
+  const zoomApiRef = useRef<{ zoomIn: () => void; zoomOut: () => void; reset: () => void } | null>(null);
 
   const [shared, setShared] = useState<Shared>({ school: initialDetails.school, place: initialDetails.place, session: initialDetails.session });
   const [draft, setDraft] = useState<Student>(blankStudent);
@@ -433,22 +434,66 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
     const front = new THREE.MeshPhongMaterial({ map: cardTexture, shininess: 28 });
     const side = new THREE.MeshPhongMaterial({ color: 0xf0eff5, shininess: 70 });
     const back = new THREE.MeshPhongMaterial({ color: 0xf6f5f8, shininess: 60 });
+    // rounded-corner card body (corner radius matches the 70px radius drawn on the 1000px-wide texture)
+    const CARD_W = 2.15;
+    const CARD_H = 3.65;
+    const CARD_D = 0.09;
+    const corner = (70 / CARD_WIDTH) * CARD_W;
+    const cardShape = new THREE.Shape();
+    const hx = CARD_W / 2;
+    const hy = CARD_H / 2;
+    cardShape.moveTo(-hx + corner, -hy);
+    cardShape.lineTo(hx - corner, -hy);
+    cardShape.absarc(hx - corner, -hy + corner, corner, -Math.PI / 2, 0, false);
+    cardShape.lineTo(hx, hy - corner);
+    cardShape.absarc(hx - corner, hy - corner, corner, 0, Math.PI / 2, false);
+    cardShape.lineTo(-hx + corner, hy);
+    cardShape.absarc(-hx + corner, hy - corner, corner, Math.PI / 2, Math.PI, false);
+    cardShape.lineTo(-hx, -hy + corner);
+    cardShape.absarc(-hx + corner, -hy + corner, corner, Math.PI, Math.PI * 1.5, false);
     const card = new THREE.Mesh(
-      new THREE.BoxGeometry(2.15, 3.65, 0.09),
-      [side, side, side, side, front, back],
+      new THREE.ExtrudeGeometry(cardShape, { depth: CARD_D, bevelEnabled: false, curveSegments: 24 }),
+      [side, side],
     );
+    card.geometry.translate(0, 0, -CARD_D / 2);
+    const faceGeometry = () => {
+      const g = new THREE.ShapeGeometry(cardShape, 24);
+      const pos = g.attributes.position;
+      const uv = new Float32Array(pos.count * 2);
+      for (let i = 0; i < pos.count; i++) {
+        uv[i * 2] = pos.getX(i) / CARD_W + 0.5;
+        uv[i * 2 + 1] = pos.getY(i) / CARD_H + 0.5;
+      }
+      g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+      return g;
+    };
+    const frontFace = new THREE.Mesh(faceGeometry(), front);
+    frontFace.position.z = CARD_D / 2 + 0.0008;
+    const backFace = new THREE.Mesh(faceGeometry(), back);
+    backFace.rotation.y = Math.PI;
+    backFace.position.z = -CARD_D / 2 - 0.0008;
     const group = new THREE.Group();
-    group.add(card);
+    group.add(card, frontFace, backFace);
 
     const strapMaterial = new THREE.MeshPhongMaterial({ color: 0x7134ed, shininess: 24 });
-    const strapCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.2, 3.3, -0.07),
-      new THREE.Vector3(-0.8, 4.3, -0.07),
-      new THREE.Vector3(0, 5.1, -0.07),
-      new THREE.Vector3(0.8, 4.3, -0.07),
-      new THREE.Vector3(0.2, 3.3, -0.07),
-    ]);
-    group.add(new THREE.Mesh(new THREE.TubeGeometry(strapCurve, 36, 0.1, 8, false), strapMaterial));
+    // strap starts and ends inside the clasp (no loose open tube ends) and is capped with spheres
+    const strapPoints = [
+      new THREE.Vector3(-0.1, 1.98, 0.02),
+      new THREE.Vector3(-0.42, 2.85, 0.02),
+      new THREE.Vector3(-0.78, 3.9, 0.02),
+      new THREE.Vector3(0, 4.75, 0.02),
+      new THREE.Vector3(0.78, 3.9, 0.02),
+      new THREE.Vector3(0.42, 2.85, 0.02),
+      new THREE.Vector3(0.1, 1.98, 0.02),
+    ];
+    const strapCurve = new THREE.CatmullRomCurve3(strapPoints);
+    group.add(new THREE.Mesh(new THREE.TubeGeometry(strapCurve, 48, 0.09, 12, false), strapMaterial));
+    const capGeometry = new THREE.SphereGeometry(0.09, 16, 12);
+    [strapPoints[0], strapPoints[strapPoints.length - 1]].forEach((point) => {
+      const cap = new THREE.Mesh(capGeometry, strapMaterial);
+      cap.position.copy(point);
+      group.add(cap);
+    });
     const clasp = new THREE.Mesh(
       new THREE.BoxGeometry(0.38, 0.23, 0.1),
       new THREE.MeshPhongMaterial({ color: 0xd1d2dc, shininess: 100 }),
@@ -468,20 +513,54 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
     let previousY = 0;
     let rotationX = 0;
     let rotationY = 0;
+    // zoom: mouse wheel, pinch on touch screens, and the +/- buttons
+    let zoom = 1;
+    let zoomTarget = 1;
+    const setZoom = (value: number) => { zoomTarget = THREE.MathUtils.clamp(value, 0.45, 3.2); };
+    zoomApiRef.current = {
+      zoomIn: () => setZoom(zoomTarget * 1.25),
+      zoomOut: () => setZoom(zoomTarget / 1.25),
+      reset: () => { setZoom(1); rotationX = 0; rotationY = 0; },
+    };
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault();
+      setZoom(zoomTarget * Math.exp(-event.deltaY * 0.0015));
+    };
+    const pointers = new Map<number, { x: number; y: number }>();
+    let pinchDistance = 0;
+    const distanceBetween = () => {
+      const [a, b] = Array.from(pointers.values());
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    };
     const pointerDown = (event: PointerEvent) => {
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pointers.size === 2) { pinchDistance = distanceBetween(); dragging = false; return; }
       dragging = true;
       previousX = event.clientX;
       previousY = event.clientY;
       renderer.domElement.setPointerCapture(event.pointerId);
     };
     const pointerMove = (event: PointerEvent) => {
+      if (pointers.has(event.pointerId)) pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pointers.size === 2) {
+        const next = distanceBetween();
+        if (pinchDistance > 0) setZoom(zoomTarget * (next / pinchDistance));
+        pinchDistance = next;
+        return;
+      }
       if (!dragging) return;
       rotationY += (event.clientX - previousX) * 0.008;
       rotationX = THREE.MathUtils.clamp(rotationX + (event.clientY - previousY) * 0.008, -0.7, 0.7);
       previousX = event.clientX;
       previousY = event.clientY;
     };
-    const pointerUp = () => { dragging = false; };
+    const pointerUp = (event: PointerEvent) => {
+      pointers.delete(event.pointerId);
+      pinchDistance = 0;
+      dragging = false;
+    };
+    renderer.domElement.addEventListener("wheel", wheel, { passive: false });
+    renderer.domElement.addEventListener("dblclick", () => zoomApiRef.current?.reset());
     renderer.domElement.addEventListener("pointerdown", pointerDown);
     renderer.domElement.addEventListener("pointermove", pointerMove);
     renderer.domElement.addEventListener("pointerup", pointerUp);
@@ -501,6 +580,8 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
       group.rotation.x += (rotationX - group.rotation.x) * 0.12;
       group.rotation.y += (rotationY - group.rotation.y) * 0.12;
       group.rotation.z = Math.sin(performance.now() * 0.0007) * 0.025;
+      zoom += (zoomTarget - zoom) * 0.16;
+      camera.position.z = 11.8 / zoom;
       renderer.render(scene, camera);
     };
     animate();
@@ -508,11 +589,16 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
     return () => {
       window.cancelAnimationFrame(animationFrame);
       resizeObserver.disconnect();
+      renderer.domElement.removeEventListener("wheel", wheel);
+      zoomApiRef.current = null;
       renderer.domElement.removeEventListener("pointerdown", pointerDown);
       renderer.domElement.removeEventListener("pointermove", pointerMove);
       renderer.domElement.removeEventListener("pointerup", pointerUp);
       renderer.domElement.removeEventListener("pointercancel", pointerUp);
       card.geometry.dispose();
+      capGeometry.dispose();
+      frontFace.geometry.dispose();
+      backFace.geometry.dispose();
       strapMaterial.dispose();
       side.dispose();
       front.dispose();
@@ -842,7 +928,12 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
 
         <div className="relative min-h-[34vh] overflow-hidden bg-[radial-gradient(ellipse_at_50%_42%,#24253b_0%,#11131f_55%,#080912_100%)] md:min-h-0">
           <div ref={stageRef} className="absolute inset-0 touch-none [&>canvas]:block [&>canvas]:size-full [&>canvas]:cursor-grab [&>canvas]:active:cursor-grabbing" />
-          <p className="pointer-events-none absolute bottom-4 left-4 text-[11px] text-[#9699af]">Drag to rotate · Edit fields to update card</p>
+          <p className="pointer-events-none absolute bottom-4 left-4 text-[11px] text-[#9699af]">Drag to rotate · Scroll / pinch to zoom · Double-click to reset</p>
+          <div className="absolute bottom-4 right-4 flex items-center gap-1.5">
+            <button type="button" onClick={() => zoomApiRef.current?.zoomOut()} aria-label="Zoom out" className="grid size-9 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]"><ZoomOut aria-hidden="true" className="size-4" /></button>
+            <button type="button" onClick={() => zoomApiRef.current?.reset()} aria-label="Reset view" className="grid size-9 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]"><RotateCcw aria-hidden="true" className="size-4" /></button>
+            <button type="button" onClick={() => zoomApiRef.current?.zoomIn()} aria-label="Zoom in" className="grid size-9 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]"><ZoomIn aria-hidden="true" className="size-4" /></button>
+          </div>
           <canvas ref={canvasRef} width={CARD_WIDTH} height={CARD_HEIGHT} className="hidden" />
         </div>
 
