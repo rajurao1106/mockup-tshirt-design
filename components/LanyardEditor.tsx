@@ -18,6 +18,7 @@ type SceneApi = {
   setCard: (visible: boolean) => void;
   setBg: (color: string) => void;
   setSpin: (on: boolean) => void;
+  setSize: (widthMm: number, lengthMm: number) => void;
 };
 
 const METALS = { silver: [0xc9ced6, 0.22], gold: [0xd9a93b, 0.24], black: [0x2b2b30, 0.35] } as const;
@@ -46,7 +47,26 @@ type LanyardItem = {
   font: string;
   colors: string[] | null;
   logo: HTMLCanvasElement | null;
+  widthMm: number;
+  lengthMm: number;
 };
+
+/* Lanyard size (Excel columns "Width" / "Length", in mm; cm / inch also understood) */
+const DEFAULT_WIDTH_MM = 20;
+const DEFAULT_LENGTH_MM = 900; // full loop length
+const WIDTH_RANGE = [5, 60] as const;
+const LENGTH_RANGE = [300, 1500] as const;
+const clampNum = (v: number, [lo, hi]: readonly [number, number]) => Math.min(hi, Math.max(lo, v));
+function parseMm(raw: string, fallback: number) {
+  const text = raw.trim().toLowerCase().replace(/,/g, ".");
+  if (!text) return fallback;
+  const num = Number.parseFloat(text);
+  if (!Number.isFinite(num) || num <= 0) return fallback;
+  if (/(inch|inches|in|\")\s*$/.test(text)) return num * 25.4;
+  if (/cm\s*$/.test(text)) return num * 10;
+  if (/(^|[\d\s])m\s*$/.test(text)) return num * 1000;
+  return num;
+}
 
 const normKey = (value: unknown) => String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const COLUMN_ALIASES: Record<string, string[]> = {
@@ -55,6 +75,8 @@ const COLUMN_ALIASES: Record<string, string[]> = {
   design: ["design", "designno", "designnumber", "template", "style"],
   logo: ["logo", "logofile", "logoname", "logoimage", "image"],
   font: ["font", "fontname"],
+  width: ["width", "widthmm", "lanyardwidth", "ribbonwidth", "w"],
+  length: ["length", "lengthmm", "lanyardlength", "totallength", "l"],
 };
 
 function normHex(value: string) {
@@ -186,6 +208,8 @@ async function parseLanyardZip(file: File): Promise<{ items: LanyardItem[]; skip
       font: findFont(pick("font")) ?? "Montserrat",
       colors: customColors ? colors : null,
       logo: await loadLogo(entry),
+      widthMm: Math.round(clampNum(parseMm(pick("width"), DEFAULT_WIDTH_MM), WIDTH_RANGE) * 10) / 10,
+      lengthMm: Math.round(clampNum(parseMm(pick("length"), DEFAULT_LENGTH_MM), LENGTH_RANGE)),
     });
   }
   return { items, skipped };
@@ -225,6 +249,8 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
   const [card, setCard] = useState(false);
   const [sway, setSway] = useState(false);
   const [spin, setSpin] = useState(false);
+  const [widthMm, setWidthMm] = useState(DEFAULT_WIDTH_MM);
+  const [lengthMm, setLengthMm] = useState(DEFAULT_LENGTH_MM);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [items, setItems] = useState<LanyardItem[]>([]);
@@ -346,7 +372,8 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
         samples.push(fine[j].clone().lerp(fine[j + 1], f));
       }
     }
-    const RIB_W = (LEN * H) / HW;
+    let RIB_W = (LEN * H) / HW;
+    const RIB_W0 = RIB_W;
     const smooth = (a: number, b: number, x: number) => {
       const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
       return t * t * (3 - 2 * t);
@@ -398,11 +425,29 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
       rig.add(m);
     });
 
+    /* size from Excel / inputs: ribbon width relative to one strand's length (= half the loop) */
+    const strandParts: [THREE.Mesh, -1 | 1, boolean][] = [
+      [leftStrand, -1, false], [rightStrand, 1, false], [leftBack, -1, true], [rightBack, 1, true],
+    ];
+    let crimpRef: THREE.Mesh | null = null;
+    const applySize = (widthMm: number, lengthMm: number) => {
+      const w = clampNum(widthMm, WIDTH_RANGE);
+      const l = clampNum(lengthMm, LENGTH_RANGE);
+      RIB_W = (LEN * w) / (l / 2);
+      bumpTex.repeat.set(LEN / 0.0007, RIB_W / 0.0007);
+      strandParts.forEach(([mesh, side, flip]) => {
+        mesh.geometry.dispose();
+        mesh.geometry = buildStrand(side, flip);
+      });
+      crimpRef?.scale.set(Math.max(0.6, RIB_W / RIB_W0), 1, 1);
+    };
+
     /* metal hardware */
     const metalMat = new THREE.MeshStandardMaterial({ color: 0xc9ced6, metalness: 0.95, roughness: 0.22, envMapIntensity: 1.6 });
     const by = samples[0].y;
     const crimp = new THREE.Mesh(new RoundedBoxGeometry(0.036, 0.03, 0.0085, 4, 0.004), metalMat);
     crimp.position.set(0, by - 0.009, 0);
+    crimpRef = crimp;
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0068, 0.0016, 14, 40), metalMat);
     ring.position.set(0, by - 0.0305, 0);
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.0034, 0.0034, 0.014, 20), metalMat);
@@ -559,6 +604,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
       setSpin: (on) => {
         controls.autoRotate = on;
       },
+      setSize: applySize,
     };
 
     resize();
@@ -631,6 +677,9 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     apiRef.current?.setSpin(spin);
   }, [spin]);
+  useEffect(() => {
+    if (Number.isFinite(widthMm) && Number.isFinite(lengthMm)) apiRef.current?.setSize(widthMm, lengthMm);
+  }, [widthMm, lengthMm]);
 
   /* ------------------------------------------------------------------ */
   /* logo handling                                                      */
@@ -688,6 +737,8 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
     setSub(item.sub);
     setTpl(item.tpl);
     setFont(item.font);
+    setWidthMm(item.widthMm);
+    setLengthMm(item.lengthMm);
     TEMPLATES[item.tpl].cur = item.colors ? item.colors.slice() : TEMPLATES[item.tpl].colors.map((c) => c[1]);
     logoOrigRef.current = item.logo;
     applyLogo(st.keyWhite);
@@ -699,9 +750,9 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     if (!selectedId) return;
     setItems((list) => list.map((it) => (it.id === selectedId
-      ? { ...it, name, sub, tpl, font, colors: TEMPLATES[tpl].cur.slice(), logo: logoOrigRef.current }
+      ? { ...it, name, sub, tpl, font, widthMm, lengthMm, colors: TEMPLATES[tpl].cur.slice(), logo: logoOrigRef.current }
       : it)));
-  }, [selectedId, name, sub, tpl, font, colorTick, logoVersion]);
+  }, [selectedId, name, sub, tpl, font, widthMm, lengthMm, colorTick, logoVersion]);
 
   const importZip = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -726,9 +777,9 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
 
   const downloadTemplate = () => {
     const sheet = XLSX.utils.aoa_to_sheet([
-      ["Company Name", "Tagline", "Design", "Logo", "Font", "Color 1", "Color 2", "Color 3"],
-      ["ABC School", "Excellence in Education", 3, "abc_school.png", "Montserrat", "", "", ""],
-      ["XYZ Company", "Quality You Can Trust", 1, "xyz_company.png", "Poppins", "#0a0d2c", "#2a3fa6", "#00a651"],
+      ["Company Name", "Tagline", "Design", "Logo", "Font", "Width (mm)", "Length (mm)", "Color 1", "Color 2", "Color 3"],
+      ["ABC School", "Excellence in Education", 3, "abc_school.png", "Montserrat", 20, 900, "", "", ""],
+      ["XYZ Company", "Quality You Can Trust", 1, "xyz_company.png", "Poppins", 15, 850, "#0a0d2c", "#2a3fa6", "#00a651"],
     ]);
     const guide = XLSX.utils.aoa_to_sheet([
       ["Design no.", "Design name"],
@@ -737,6 +788,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
       ["Notes"],
       ["Logo column mein file ka naam likhein (ZIP ke andar logos/ folder mein rakhein)."],
       ["Color 1, Color 2... optional hain, hex code likhein jaise #16286f. Khali chhodne par design ke default colors lagenge."],
+      ["Width (mm) aur Length (mm) optional hain. Width 5-60 mm, Length (poora loop) 300-1500 mm. \"2 cm\" ya \"30 in\" bhi likh sakte hain. Khali = 20 x 900 mm."],
       ["Font optional hai: " + FONTS.map((f) => f.key).join(", ")],
     ]);
     const book = XLSX.utils.book_new();
@@ -752,9 +804,10 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
     try {
       for (const [index, item] of items.entries()) {
         applyDesign({ ...item, logo: keyedLogo(item.logo, st.keyWhite) });
+        apiRef.current?.setSize(item.widthMm, item.lengthMm);
         const f = FONT_BY_KEY[item.font];
         try { await document.fonts?.load(`${f.weight} 40px "${f.key}"`); } catch { /* ignore */ }
-        const base = `${index + 1}_${safeName(item.name)}`;
+        const base = `${index + 1}_${safeName(item.name)}_${item.widthMm}x${item.lengthMm}mm`;
         if (kind === "3d") {
           apiRef.current?.redraw();
           const url = apiRef.current?.shot();
@@ -770,6 +823,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
       setError(reason instanceof Error ? reason.message : "Batch download fail ho gaya.");
     } finally {
       restoreColors(savedCur);
+      apiRef.current?.setSize(widthMm, lengthMm);
       applyLogo(st.keyWhite);
       setLogoVersion((v) => v + 1);
       setColorTick((n) => n + 1);
@@ -877,7 +931,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
                   >
                     <span className="w-5 shrink-0 text-xs text-[#9699af]">{i + 1}</span>
                     <span className="min-w-0 flex-1 truncate font-semibold text-[#ececf7]">{item.name}</span>
-                    <span className="shrink-0 text-[11px] text-[#9699af]">Design {item.tpl + 1}</span>
+                    <span className="shrink-0 text-[11px] text-[#9699af]">D{item.tpl + 1} · {item.widthMm}×{item.lengthMm}mm</span>
                   </button>
                 ))}
               </div>
@@ -962,7 +1016,39 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
           </div>
 
           <div className="border-b border-[#26283b] p-4">
-            <h2 className={sectionTitle}>3 · Colors</h2>
+            <h2 className={sectionTitle}>3 · Lanyard size</h2>
+            <label className="block">
+              <span className={labelClass}>Width · {widthMm} mm</span>
+              <input type="range" min={WIDTH_RANGE[0]} max={WIDTH_RANGE[1]} step={1} value={clampNum(widthMm, WIDTH_RANGE)} onChange={(e) => setWidthMm(Number(e.target.value))} className="w-full accent-[#8d4bff]" />
+            </label>
+            <label className="mt-2 block">
+              <span className={labelClass}>Length · {lengthMm} mm</span>
+              <input type="range" min={LENGTH_RANGE[0]} max={LENGTH_RANGE[1]} step={10} value={clampNum(lengthMm, LENGTH_RANGE)} onChange={(e) => setLengthMm(Number(e.target.value))} className="w-full accent-[#8d4bff]" />
+            </label>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className={labelClass}>Width (mm)</span>
+                <input type="number" className={fieldClass} value={Number.isFinite(widthMm) ? widthMm : ""}
+                  onChange={(e) => setWidthMm(e.target.value === "" ? NaN : Number(e.target.value))}
+                  onBlur={() => setWidthMm((v) => clampNum(Number.isFinite(v) ? v : DEFAULT_WIDTH_MM, WIDTH_RANGE))} />
+              </label>
+              <label className="block">
+                <span className={labelClass}>Length (mm)</span>
+                <input type="number" className={fieldClass} value={Number.isFinite(lengthMm) ? lengthMm : ""}
+                  onChange={(e) => setLengthMm(e.target.value === "" ? NaN : Number(e.target.value))}
+                  onBlur={() => setLengthMm((v) => clampNum(Number.isFinite(v) ? v : DEFAULT_LENGTH_MM, LENGTH_RANGE))} />
+              </label>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {[[10, 900], [15, 900], [20, 900], [25, 900]].map(([w, l]) => (
+                <button key={w} type="button" onClick={() => { setWidthMm(w); setLengthMm(l); }} className="rounded-lg border border-[#34364a] bg-[#171927] px-2 py-1 text-[11px] text-[#ececf7] hover:bg-[#24263a]">{w}×{l}</button>
+              ))}
+            </div>
+            <p className="mt-2 text-[11px] text-[#9699af]">Excel mein \"Width (mm)\" aur \"Length (mm)\" columns se bhi aata hai. Length = poora loop.</p>
+          </div>
+
+          <div className="border-b border-[#26283b] p-4">
+            <h2 className={sectionTitle}>4 · Colors</h2>
             <div className="grid grid-cols-2 gap-2" key={`${tpl}-${colorTick > -1 ? "c" : ""}`}>
               {current.colors.map(([label], i) => (
                 <label key={`${tpl}-${label}-${i}`} className="flex items-center gap-2 rounded-xl border border-[#34364a] bg-[#171927] px-2 py-1.5 text-xs text-[#ececf7]">
@@ -986,7 +1072,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
           </div>
 
           <div className="border-b border-[#26283b] p-4">
-            <h2 className={sectionTitle}>4 · Scene</h2>
+            <h2 className={sectionTitle}>5 · Scene</h2>
             <span className={labelClass}>Background</span>
             <div className="mb-3 flex items-center gap-2">
               {BGS.map((c) => (
