@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { ArrowLeft, Download, FileSpreadsheet, ImagePlus, RotateCcw, Search, Trash2, Upload, Users, ZoomIn, ZoomOut } from "lucide-react";
 import * as XLSX from "xlsx"; // npm install xlsx
 import JSZip from "jszip"; // npm install jszip
+import { jsPDF } from "jspdf"; // npm install jspdf
 
 type CardDetails = {
   school: string;
@@ -40,7 +41,10 @@ const initialDetails: CardDetails = {
 
 const blankImages: CardImages = { photo: null, logo: null, signature: null };
 const CARD_WIDTH = 1000;
-const CARD_HEIGHT = 1700;
+// PVC (CR80) card, portrait: 54 x 85.6 mm. Height must keep this ratio.
+const CARD_MM_WIDTH = 54;
+const CARD_MM_HEIGHT = 85.6;
+const CARD_HEIGHT = Math.round((CARD_WIDTH * CARD_MM_HEIGHT) / CARD_MM_WIDTH); // 1585
 
 type SharedKey = "school" | "place" | "session";
 type StudentKey = Exclude<keyof CardDetails, SharedKey>;
@@ -193,11 +197,12 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, 
   return size;
 }
 
-function drawCard(ctx: CanvasRenderingContext2D, details: CardDetails, loadedImages: Partial<Record<keyof CardImages, HTMLImageElement>>) {
+function drawCard(ctx: CanvasRenderingContext2D, details: CardDetails, loadedImages: Partial<Record<keyof CardImages, HTMLImageElement>>, forPrint = false) {
   const { school, place, session, name, className, father, mother, dob, mobile, address } = details;
   ctx.clearRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
   ctx.save();
-  roundedRect(ctx, 0, 0, CARD_WIDTH, CARD_HEIGHT, 70);
+  // printed cards are cut round physically, so the print image has square corners
+  roundedRect(ctx, 0, 0, CARD_WIDTH, CARD_HEIGHT, forPrint ? 0 : 70);
   ctx.clip();
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
@@ -213,15 +218,15 @@ function drawCard(ctx: CanvasRenderingContext2D, details: CardDetails, loadedIma
   ctx.closePath();
   ctx.fill();
 
-  const bottomWave = ctx.createLinearGradient(460, 1700, 1000, 1300);
+  const bottomWave = ctx.createLinearGradient(460, 1585, 1000, 1185);
   bottomWave.addColorStop(0, "#a51eff");
   bottomWave.addColorStop(1, "#5e19ff");
   ctx.fillStyle = bottomWave;
   ctx.beginPath();
-  ctx.moveTo(1000, 1240);
-  ctx.bezierCurveTo(930, 1420, 800, 1540, 640, 1610);
-  ctx.bezierCurveTo(560, 1650, 500, 1680, 440, 1700);
-  ctx.lineTo(1000, 1700);
+  ctx.moveTo(1000, 1125);
+  ctx.bezierCurveTo(930, 1305, 800, 1425, 640, 1495);
+  ctx.bezierCurveTo(560, 1535, 500, 1565, 440, 1585);
+  ctx.lineTo(1000, 1585);
   ctx.closePath();
   ctx.fill();
 
@@ -268,41 +273,41 @@ function drawCard(ctx: CanvasRenderingContext2D, details: CardDetails, loadedIma
   ctx.save();
   ctx.shadowColor = "rgba(0,0,0,.2)";
   ctx.shadowBlur = 18;
-  roundedRect(ctx, 310, 452, 380, 506, 28);
+  roundedRect(ctx, 325, 445, 350, 466, 28);
   ctx.fillStyle = "#fff";
   ctx.fill();
   ctx.restore();
-  roundedRect(ctx, 310, 452, 380, 506, 28);
+  roundedRect(ctx, 325, 445, 350, 466, 28);
   ctx.strokeStyle = "#dedde5";
   ctx.lineWidth = 3;
   ctx.stroke();
   ctx.save();
-  roundedRect(ctx, 320, 462, 360, 486, 20);
+  roundedRect(ctx, 335, 455, 330, 446, 20);
   ctx.clip();
   ctx.fillStyle = "#f1f0f5";
-  ctx.fillRect(320, 462, 360, 486);
+  ctx.fillRect(335, 455, 330, 446);
   if (loadedImages.photo) {
-    drawCover(ctx, loadedImages.photo, 320, 462, 360, 486);
+    drawCover(ctx, loadedImages.photo, 335, 455, 330, 446);
   } else {
     ctx.fillStyle = "#c8c4d3";
     ctx.beginPath();
-    ctx.arc(500, 640, 88, 0, Math.PI * 2);
+    ctx.arc(500, 610, 80, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.ellipse(500, 905, 165, 130, 0, 0, Math.PI * 2);
+    ctx.ellipse(500, 860, 150, 120, 0, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
 
   ctx.fillStyle = "#4930a0";
   ctx.font = `700 ${fitText(ctx, name.toUpperCase(), 880, 64)}px Arial, sans-serif`;
-  ctx.fillText(name.toUpperCase(), 500, 1032);
-  roundedRect(ctx, 320, 1062, 360, 66, 14);
+  ctx.fillText(name.toUpperCase(), 500, 980);
+  roundedRect(ctx, 320, 1008, 360, 66, 14);
   ctx.fillStyle = "#25213d";
   ctx.fill();
   ctx.fillStyle = "#fff";
   ctx.font = `700 ${fitText(ctx, className.toUpperCase(), 320, 38)}px Arial, sans-serif`;
-  ctx.fillText(className.toUpperCase(), 500, 1106);
+  ctx.fillText(className.toUpperCase(), 500, 1052);
 
   const rows = [
     ["Father Name", father],
@@ -317,7 +322,7 @@ function drawCard(ctx: CanvasRenderingContext2D, details: CardDetails, loadedIma
   const labelX = 90;
   const valueX = labelX + labelWidth + 76;
   rows.forEach(([label, value], index) => {
-    const y = 1200 + index * 66;
+    const y = 1136 + index * 62;
     ctx.fillStyle = "#282638";
     ctx.font = "600 34px Arial, sans-serif";
     ctx.fillText(label, labelX, y);
@@ -329,14 +334,14 @@ function drawCard(ctx: CanvasRenderingContext2D, details: CardDetails, loadedIma
   if (loadedImages.signature) {
     const signature = loadedImages.signature;
     const scale = Math.min(260 / signature.width, 110 / signature.height);
-    ctx.drawImage(signature, 130, 1540, signature.width * scale, signature.height * scale);
+    ctx.drawImage(signature, 130, 1430, signature.width * scale, signature.height * scale);
   } else {
     ctx.fillStyle = "#4930a0";
     ctx.font = "italic 600 62px cursive";
     ctx.textAlign = "left";
-    ctx.fillText("Signature", 130, 1632);
+    ctx.fillText("Signature", 130, 1522);
   }
-  roundedRect(ctx, 420, 1562, 540, 98, 49);
+  roundedRect(ctx, 420, 1448, 540, 98, 49);
   const phoneGradient = ctx.createLinearGradient(420, 0, 960, 0);
   phoneGradient.addColorStop(0, "#271361");
   phoneGradient.addColorStop(1, "#7134ed");
@@ -345,9 +350,10 @@ function drawCard(ctx: CanvasRenderingContext2D, details: CardDetails, loadedIma
   ctx.fillStyle = "#f0eaff";
   ctx.textAlign = "left";
   ctx.font = `700 ${fitText(ctx, mobile, 400, 48)}px Arial, sans-serif`;
-  ctx.fillText(mobile, 532, 1620);
+  ctx.fillText(mobile, 532, 1506);
 
   ctx.restore();
+  if (forPrint) return;
   ctx.strokeStyle = "rgba(30,20,60,.12)";
   ctx.lineWidth = 2;
   roundedRect(ctx, 1, 1, CARD_WIDTH - 2, CARD_HEIGHT - 2, 70);
@@ -436,7 +442,7 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
     const back = new THREE.MeshPhongMaterial({ color: 0xf6f5f8, shininess: 60 });
     // rounded-corner card body (corner radius matches the 70px radius drawn on the 1000px-wide texture)
     const CARD_W = 2.15;
-    const CARD_H = 3.65;
+    const CARD_H = CARD_W * (CARD_HEIGHT / CARD_WIDTH);
     const CARD_D = 0.09;
     const corner = (70 / CARD_WIDTH) * CARD_W;
     const cardShape = new THREE.Shape();
@@ -478,13 +484,13 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
     const strapMaterial = new THREE.MeshPhongMaterial({ color: 0x7134ed, shininess: 24 });
     // strap starts and ends inside the clasp (no loose open tube ends) and is capped with spheres
     const strapPoints = [
-      new THREE.Vector3(-0.1, 1.98, 0.02),
-      new THREE.Vector3(-0.42, 2.85, 0.02),
-      new THREE.Vector3(-0.78, 3.9, 0.02),
-      new THREE.Vector3(0, 4.75, 0.02),
-      new THREE.Vector3(0.78, 3.9, 0.02),
-      new THREE.Vector3(0.42, 2.85, 0.02),
-      new THREE.Vector3(0.1, 1.98, 0.02),
+      new THREE.Vector3(-0.1, 1.86, 0.02),
+      new THREE.Vector3(-0.42, 2.73, 0.02),
+      new THREE.Vector3(-0.78, 3.78, 0.02),
+      new THREE.Vector3(0, 4.63, 0.02),
+      new THREE.Vector3(0.78, 3.78, 0.02),
+      new THREE.Vector3(0.42, 2.73, 0.02),
+      new THREE.Vector3(0.1, 1.86, 0.02),
     ];
     const strapCurve = new THREE.CatmullRomCurve3(strapPoints);
     group.add(new THREE.Mesh(new THREE.TubeGeometry(strapCurve, 48, 0.09, 12, false), strapMaterial));
@@ -498,13 +504,13 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
       new THREE.BoxGeometry(0.38, 0.23, 0.1),
       new THREE.MeshPhongMaterial({ color: 0xd1d2dc, shininess: 100 }),
     );
-    clasp.position.set(0, 1.94, 0.02);
+    clasp.position.set(0, 1.82, 0.02);
     group.add(clasp);
     const ring = new THREE.Mesh(
       new THREE.TorusGeometry(0.16, 0.025, 10, 28),
       new THREE.MeshPhongMaterial({ color: 0xc6c7d1, shininess: 100 }),
     );
-    ring.position.set(0, 1.77, 0.02);
+    ring.position.set(0, 1.65, 0.02);
     group.add(ring);
     scene.add(group);
 
@@ -800,6 +806,8 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
     }
     setBusy(true);
     try {
+      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: [CARD_MM_WIDTH, CARD_MM_HEIGHT], compress: true });
+      let missingPhotos = 0;
       const canvas = document.createElement("canvas");
       canvas.width = CARD_WIDTH;
       canvas.height = CARD_HEIGHT;
@@ -818,14 +826,18 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
         if (ownSig) {
           try { signature = await loadImage(ownSig); } catch { signature = commonSignature; }
         }
-        drawCard(context, toDetails(shared, student), { photo, logo, signature });
-        saveCanvas(canvas, `${index + 1}_${student.name}`);
-        await new Promise((resolve) => window.setTimeout(resolve, 350));
+        if (!photo) missingPhotos += 1;
+        drawCard(context, toDetails(shared, student), { photo, logo, signature }, true);
+        if (index > 0) pdf.addPage([CARD_MM_WIDTH, CARD_MM_HEIGHT], "portrait");
+        pdf.addImage(canvas.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, CARD_MM_WIDTH, CARD_MM_HEIGHT);
+        // let the screen update during large batches
+        await new Promise((resolve) => window.setTimeout(resolve, 0));
       }
+      pdf.save("ID_Cards_Print.pdf");
       setError("");
-      setNotice(`${students.length} ID cards download ho gaye.`);
+      setNotice(`${students.length} cards ki PDF ban gayi.${missingPhotos ? ` Dhyan dein: ${missingPhotos} cards mein photo nahi hai.` : ""}`);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not download all cards.");
+      setError(reason instanceof Error ? reason.message : "Could not create the PDF.");
     } finally {
       setBusy(false);
     }
@@ -876,7 +888,7 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
           </button>
           <button type="button" onClick={downloadAll} disabled={busy || !students.length} className={`${headerButton} disabled:cursor-not-allowed disabled:opacity-50`}>
             <Download aria-hidden="true" className="size-4" />
-            <span className="hidden sm:inline">{busy ? "Downloading…" : "Download All"}</span>
+            <span className="hidden sm:inline">{busy ? "PDF ban rahi hai…" : "Print PDF"}</span>
           </button>
           <button type="button" onClick={downloadCard} className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#5e19ff] to-[#a51eff] px-3.5 py-2 text-xs font-semibold text-white hover:brightness-110 sm:text-sm">
             <Download aria-hidden="true" className="size-4" />

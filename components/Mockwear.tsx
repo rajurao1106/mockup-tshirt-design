@@ -11,6 +11,8 @@ import { Icon, type IconName } from "./icons";
 import { SHIRT_TYPES, ShirtTypeIcon, type ShirtTypeId } from "./shirtTypes";
 import IdCardEditor from "./IdCardEditor";
 import LanyardEditor from "./LanyardEditor";
+import FlexEditor from "./FlexEditor";
+import { FLAG_TYPES, FlagTypeIcon, type FlagTypeId } from "./flagTypes";
 
 type SheetName = "edit" | "help" | "order" | "saved";
 type ToolName = "color" | "add" | "types" | "designs" | "text" | "upload" | "saved" | "spin" | "help";
@@ -40,11 +42,12 @@ const SHEET_TITLE: Record<SheetName, string> = {
 };
 type UploadAccess = "checking" | "customer" | "admin";
 
-type ProductId = "tshirt" | "idcard" | "lanyard";
+type ProductId = "tshirt" | "idcard" | "lanyard" | "flex";
 const PRODUCTS: { id: ProductId; label: string; hint: string; ready: boolean }[] = [
   { id: "tshirt", label: "T-Shirt", hint: "14 types available", ready: true },
   { id: "idcard", label: "ID Card", hint: "3D editor available", ready: true },
   { id: "lanyard", label: "Lanyard", hint: "3D editor available", ready: true },
+  { id: "flex", label: "Flex", hint: "Flag editor available", ready: true },
 ];
 
 function ProductIcon({ id }: { id: ProductId }) {
@@ -57,6 +60,17 @@ function ProductIcon({ id }: { id: ProductId }) {
         <circle cx="24" cy="21" r="5" />
         <path d="M16.5 34c1.2-3.2 4-4.8 7.5-4.8s6.3 1.6 7.5 4.8" />
         <path d="M17.5 39h13" />
+      </svg>
+    );
+  }
+  if (id === "flex") {
+    return (
+      <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="size-full">
+        <circle cx="10" cy="5" r="1.8" />
+        <path d="M10 7v37" />
+        <path d="M10 9h4v22h-4" />
+        <path d="M14 9h24v22H14" />
+        <path d="M22 16h8v8h-8z" />
       </svg>
     );
   }
@@ -177,6 +191,8 @@ export default function Mockwear() {
   const [product, setProduct] = useState<ProductId | null>(null);
   const [idCardOpen, setIdCardOpen] = useState(false);
   const [lanyardOpen, setLanyardOpen] = useState(false);
+  const [flexOpen, setFlexOpen] = useState(false);
+  const [flexType, setFlexType] = useState<FlagTypeId>("rectangle");
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [sel, setSel] = useState<SelInfo | null>(null);
@@ -979,6 +995,29 @@ export default function Mockwear() {
           <span className="mt-2 block text-center text-sm font-bold text-white">Open 3D lanyard editor</span>
           <span className="mt-1 block text-center text-xs text-[#b8b9cc]">Pick a design, add company name &amp; logo, and download</span>
         </button>
+      ) : product === "flex" ? (
+        <div className="grid grid-cols-2 gap-2.5">
+          {FLAG_TYPES.map((type) => (
+            <button
+              key={type.id}
+              type="button"
+              aria-pressed={flexType === type.id}
+              onClick={() => {
+                setFlexType(type.id);
+                setFlexOpen(true);
+                setAsidePanel(null);
+              }}
+              className={`flex flex-col items-center gap-1.5 rounded-2xl border p-2.5 transition ${
+                flexType === type.id
+                  ? "border-[#8a45ff] bg-[#661cff]/20 text-white shadow-[0_0_18px_#702aff33]"
+                  : "border-[#292c40] bg-[#171927] text-[#d8d9eb] hover:border-[#8a45ff]"
+              }`}
+            >
+              <span className="size-16 text-[#c9a8ff]"><FlagTypeIcon id={type.id} /></span>
+              <span className="text-center text-[11px] font-semibold leading-tight">{type.label}</span>
+            </button>
+          ))}
+        </div>
       ) : (
         <div className="rounded-2xl border border-dashed border-[#34364a] bg-[#171927] p-6 text-center">
           <span className="mx-auto block size-16 text-[#c9a8ff]"><ProductIcon id={product} /></span>
@@ -1449,10 +1488,10 @@ export default function Mockwear() {
             <div className="flex h-14 shrink-0 items-center justify-between border-b border-[#26283b] px-4">
               <div>
                 <h2 className="text-base font-bold">
-                  {designsOpen ? "Design Library" : asidePanel === "types" ? (product === "tshirt" ? "T-Shirt types" : product ? PRODUCTS.find((item) => item.id === product)?.label ?? "Products" : "Products") : asidePanel === "color" ? "Shirt color" : asidePanel === "add" ? "Add design" : "Add text"}
+                  {designsOpen ? "Design Library" : asidePanel === "types" ? (product === "tshirt" ? "T-Shirt types" : product === "flex" ? "Flag types" : product ? PRODUCTS.find((item) => item.id === product)?.label ?? "Products" : "Products") : asidePanel === "color" ? "Shirt color" : asidePanel === "add" ? "Add design" : "Add text"}
                 </h2>
                 <p className="text-[10px] text-[#9092a8]">
-                  {designsOpen ? `${catalog.length} designs available` : asidePanel === "types" ? (product === null ? "Pehle product chunein" : product === "tshirt" ? "Shirt type chunein, phir design" : "Coming soon") : asidePanel === "color" ? "Choose a color for your shirt" : asidePanel === "add" ? "Upload custom artwork" : "Personalize your shirt"}
+                  {designsOpen ? `${catalog.length} designs available` : asidePanel === "types" ? (product === null ? "Pehle product chunein" : product === "tshirt" ? "Shirt type chunein, phir design" : product === "flex" ? "Flag type chunein, phir design" : "Coming soon") : asidePanel === "color" ? "Choose a color for your shirt" : asidePanel === "add" ? "Upload custom artwork" : "Personalize your shirt"}
                 </p>
               </div>
               <IconBtn
@@ -1752,6 +1791,7 @@ export default function Mockwear() {
       </main>
 
       {lanyardOpen && <LanyardEditor onBack={() => { setLanyardOpen(false); setProduct(null); setAsidePanel("types"); }} />}
+      {flexOpen && <FlexEditor key={flexType} initialShape={flexType} onBack={() => { setFlexOpen(false); setProduct(null); setAsidePanel("types"); }} />}
       {idCardOpen && <IdCardEditor onBack={() => { setIdCardOpen(false); setProduct(null); setAsidePanel("types"); }} />}
 
       {tryOnOpen && (
