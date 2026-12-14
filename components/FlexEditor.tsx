@@ -1,5 +1,7 @@
 "use client";
 
+import { useTemplate } from "@/lib/templateBus";
+
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ArrowLeft, Download, ImagePlus, RotateCcw, Trash2 } from "lucide-react";
 import { jsPDF } from "jspdf";
@@ -15,7 +17,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
    - outline(W, H): flag ki shape ka Path2D (artwork isi shape mein cut hota hai)
    Baaki editor (colors, design, logo, text, views, base, download) automatically kaam karega. */
 type BaseId = "spike" | "cross" | "water" | "square" | "drive";
-type ViewId = "front" | "side" | "back";
+type ViewId = "front" | "side" | "back" | "top";
 type FlagShape = {
   id: string;
   label: string;
@@ -103,8 +105,9 @@ const BASES: { id: BaseId; label: string }[] = [
 ];
 const VIEWS: { id: ViewId; label: string }[] = [
   { id: "front", label: "Front" },
-  { id: "side", label: "Angle" },
+  { id: "side", label: "3/4 View" },
   { id: "back", label: "Back" },
+  { id: "top", label: "Top" },
 ];
 
 type DesignId = "corporate" | "diagonal" | "bands" | "frame" | "waves" | "none";
@@ -304,38 +307,63 @@ function renderFlat(
   f.globalCompositeOperation = "source-over";
 }
 
-/* ---------- 3D scene helpers (units = inches, ground at y = 0, pole axis at x = 0) ---------- */
-const POLE_H = 90; // pole ki height (inch) - har size ke liye same, isliye flag ka size real lagta hai
+/* ---------- 3D scene helpers (units = inches, ground at y = 0) ----------
+   Look: "3D Rectangular Pole Flag Customizer" HTML jaisa - real pole diameter (circumference / pi),
+   pole par chadha stitched sleeve + rings, weave bump, studio lighting, floor grid, cloth physics. */
+const BOTTOM_CLEAR = 42; // flag ke neeche pole (stick) ki lambai (inch)
+const FINIAL_OFF = 0;    // flag ke upar pole ka hissa (inch) - 0 = flag ke top par hi khatam, upar kuch nahi dikhta
 
 function disposeTree(o: THREE.Object3D) {
   o.traverse((n) => {
     const m = n as THREE.Mesh;
     if (m.geometry) m.geometry.dispose();
     const mat = m.material as THREE.Material | THREE.Material[] | undefined;
-    if (mat) (Array.isArray(mat) ? mat : [mat]).forEach((x) => { (x as THREE.MeshStandardMaterial).map?.dispose(); x.dispose(); });
+    if (mat) (Array.isArray(mat) ? mat : [mat]).forEach((x) => {
+      const mm = x as THREE.MeshStandardMaterial;
+      mm.map?.dispose(); mm.bumpMap?.dispose(); x.dispose();
+    });
   });
 }
 
-function makeBase(id: BaseId): THREE.Group {
+/** Halka polyester weave (bump) texture */
+function createWeaveTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const c = document.createElement("canvas");
+  c.width = size; c.height = size;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#808080"; ctx.fillRect(0, 0, size, size);
+  for (let y = 0; y < size; y += 2) {
+    for (let x = 0; x < size; x += 2) {
+      const v = (x + y) % 4 === 0 ? 148 : 108;
+      ctx.fillStyle = `rgb(${v},${v},${v})`; ctx.fillRect(x, y, 2, 2);
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+function makeBase(id: BaseId, poleR: number): THREE.Group {
   const g = new THREE.Group();
-  const steel = new THREE.MeshStandardMaterial({ color: 0xb9bec6, metalness: 0.75, roughness: 0.35 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x25272d, metalness: 0.3, roughness: 0.6 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0xb9bec6, metalness: 0.8, roughness: 0.32 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.35 });
   const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, ry = 0) => {
     const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; g.add(m); return m;
   };
+  const collar = (h: number, y: number) => add(new THREE.CylinderGeometry(poleR * 1.65, poleR * 2.1, h, 28), dark, 0, y, 0);
   if (id === "spike") {
     const cone = add(new THREE.ConeGeometry(1.4, 16, 20), steel, 0, -8, 0); cone.rotation.x = Math.PI;
-    add(new THREE.CylinderGeometry(2.2, 2.2, 2.6, 24), dark, 0, 1.3, 0);
+    collar(2.7, 1.35);
   } else if (id === "cross") {
     add(new THREE.BoxGeometry(46, 1.6, 2.6), steel, 0, 0.8, 0, Math.PI / 4);
     add(new THREE.BoxGeometry(46, 1.6, 2.6), steel, 0, 0.8, 0, -Math.PI / 4);
-    add(new THREE.CylinderGeometry(2.4, 2.8, 5, 24), dark, 0, 2.5, 0);
+    collar(4, 2.6);
   } else if (id === "water") {
     add(new THREE.CylinderGeometry(11, 12, 5.5, 48), dark, 0, 2.75, 0);
     add(new THREE.CylinderGeometry(3.2, 3.8, 3, 24), steel, 0, 7, 0);
   } else if (id === "square") {
-    add(new THREE.BoxGeometry(22, 1.3, 22), steel, 0, 0.65, 0);
-    add(new THREE.BoxGeometry(5, 5, 5), dark, 0, 3.8, 0);
+    add(new THREE.CylinderGeometry(9.3, 10.1, 0.8, 40), dark, 0, 0.4, 0); // HTML wali heavy round plate
+    collar(2.7, 2.15);
   } else {
     add(new THREE.BoxGeometry(42, 1.8, 20), dark, 0, 0.9, 0);
     add(new THREE.BoxGeometry(6, 6, 6), steel, 0, 4.5, 0);
@@ -344,7 +372,7 @@ function makeBase(id: BaseId): THREE.Group {
   return g;
 }
 
-type Flag3D = { geo: THREE.PlaneGeometry; base: Float32Array; r: number; mw: number; h: number };
+type Flag3D = { geo: THREE.PlaneGeometry; base: Float32Array; startX: number; bottomY: number; mw: number; h: number };
 type Api = {
   apply: (s: FlexState, bg: HTMLImageElement | null, logo: HTMLImageElement | null) => void;
   setWave: (on: boolean, wind: number) => void;
@@ -353,58 +381,97 @@ type Api = {
 };
 
 function createViewer(host: HTMLDivElement): { api: Api; destroy: () => void } {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  const BG = 0x0f172a;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
   const el = renderer.domElement;
   el.style.cssText = "display:block;width:100%;height:100%;cursor:grab;touch-action:none";
   host.appendChild(el);
 
   const scene = new THREE.Scene();
+  scene.background = new THREE.Color(BG);
+  scene.fog = new THREE.Fog(BG, 190, 520);
+
+  // metal ke reflection ke liye halka environment
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environment = envTex;
-  scene.environmentIntensity = 0.9;
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3d55, 1.1));
-  const sun = new THREE.DirectionalLight(0xffffff, 2.1);
-  sun.position.set(90, 190, 150);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 20, far: 500 });
-  sun.shadow.bias = -0.0004;
-  scene.add(sun);
+  scene.environmentIntensity = 0.35;
 
-  const ground = new THREE.Mesh(
-    new THREE.CircleGeometry(58, 64),
-    new THREE.MeshStandardMaterial({ color: 0x151728, roughness: 0.95, metalness: 0, transparent: true, opacity: 0.8 }),
+  // studio three-point lighting
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x1e293b, 2.6));
+  const key = new THREE.DirectionalLight(0xffffff, 3.6);
+  key.position.set(72, 124, 95);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  Object.assign(key.shadow.camera, { left: -170, right: 170, top: 170, bottom: -170, near: 20, far: 520 });
+  key.shadow.bias = -0.0004;
+  scene.add(key);
+  const rim = new THREE.DirectionalLight(0x93c5fd, 1.6);
+  rim.position.set(-78, 90, -68);
+  scene.add(rim);
+
+  // floor + grid
+  const floor = new THREE.Mesh(
+    new THREE.CircleGeometry(270, 64),
+    new THREE.MeshStandardMaterial({ color: 0x162033, roughness: 0.45, metalness: 0.2 }),
   );
-  ground.rotation.x = -Math.PI / 2; ground.position.y = -0.05; ground.receiveShadow = true;
-  scene.add(ground);
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
+  scene.add(floor);
+  const grid = new THREE.GridHelper(540, 48, 0x334155, 0x1e293b);
+  grid.position.y = 0.02;
+  scene.add(grid);
 
-  const camera = new THREE.PerspectiveCamera(32, 1, 1, 2000);
+  const FOV = 42;
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 1, 3000);
   const controls = new OrbitControls(camera, el);
-  controls.enableDamping = true; controls.dampingFactor = 0.08;
+  controls.enableDamping = true; controls.dampingFactor = 0.06;
   controls.enablePan = false;
-  controls.minDistance = 50; controls.maxDistance = 360;
-  controls.maxPolarAngle = Math.PI * 0.56;
-  controls.autoRotateSpeed = 3;
-  controls.target.set(16, 40, 0);
-  camera.position.set(16, 66, 232);
-  controls.update();
+  controls.minDistance = 40; controls.maxDistance = 520;
+  controls.maxPolarAngle = Math.PI * 0.495;
+  controls.autoRotateSpeed = 2.2;
+  let userMoved = false;
+  controls.addEventListener("start", () => { userMoved = true; });
 
+  const weave = createWeaveTexture();
   const rig = new THREE.Group();
   scene.add(rig);
   let flag: Flag3D | null = null;
   let waveOn = true, wind = 25;
+  let fitKey = "";
+  let fitSize = { w: 30, h: 40 };
+
+  // flag poora frame mein aaye: size + screen aspect ke hisaab se camera ki doori
+  const fitDistance = () => {
+    const tv = Math.tan((FOV * Math.PI) / 360);
+    const th = tv * camera.aspect;
+    const dv = (BOTTOM_CLEAR + fitSize.h + FINIAL_OFF + 8) / (2 * tv); // poori stick (base se finial tak) frame mein
+    const dh = (fitSize.w + 24) / (2 * th);
+    return Math.max(dv, dh) * 1.06;
+  };
+  const refit = () => {
+    const off = camera.position.clone().sub(controls.target);
+    if (off.lengthSq() < 1e-6) off.set(0.1, 0.12, 1);
+    off.setLength(fitDistance());
+    camera.position.copy(controls.target).add(off);
+    controls.update();
+  };
 
   const resize = () => {
     const w = host.clientWidth || 1, h = host.clientHeight || 1;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    camera.fov = w / h < 0.8 ? 44 : 32; // phone par thoda wide
     camera.updateProjectionMatrix();
+    if (!userMoved) refit();
   };
+
+  controls.target.set(0, BOTTOM_CLEAR + 40 * 0.46, 0);
+  camera.position.set(8, controls.target.y + 6, 90);
+  controls.update();
   const ro = new ResizeObserver(resize);
   ro.observe(host);
   resize();
@@ -418,59 +485,77 @@ function createViewer(host: HTMLDivElement): { api: Api; destroy: () => void } {
     apply(s, bg, logo) {
       clearRig();
       const { w, h } = dimsFor(s);
-      const P = s.pocket;
-      const r = P / (2 * Math.PI);          // pocket = pole ka circumference -> sleeve ka radius
-      const poleR = r * 0.82;
-      const mw = w - P;                      // flag ka khula hissa (pocket ke baad)
-      const topY = POLE_H - 4;
+      const P = s.pocket;                       // pocket = pole ka circumference
+      const poleR = P / (2 * Math.PI);          // real pole radius
+      const sleeveR = poleR + 0.18;             // pole par chadhe kapde ki moti
+      const mw = w - P;                         // flag ka khula hissa
+      const bottomY = BOTTOM_CLEAR, topY = BOTTOM_CLEAR + h;
+      const poleH = BOTTOM_CLEAR + h + FINIAL_OFF;
+      rig.position.x = -w * 0.42;               // assembly centre ke paas, taaki 360° orbit saaf ghume
 
-      // pole + finial
-      const metal = new THREE.MeshStandardMaterial({ color: 0xd3d7de, metalness: 0.85, roughness: 0.28 });
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(poleR, poleR, POLE_H, 32), metal);
-      pole.position.y = POLE_H / 2; pole.castShadow = true; pole.receiveShadow = true;
-      const ball = new THREE.Mesh(new THREE.SphereGeometry(poleR * 1.55, 32, 20), metal);
-      ball.position.y = POLE_H + poleR * 0.9; ball.castShadow = true;
-      rig.add(pole, ball);
+      // pole (flag ke top par khatam, upar koi ball/stick nahi)
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.22, metalness: 0.88 });
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(poleR, poleR, poleH, 32), poleMat);
+      pole.position.y = poleH / 2; pole.castShadow = true; pole.receiveShadow = true;
+      rig.add(pole);
 
-      // pole pocket: pole par chadha hua sleeve (tube)
+      // stitched fabric sleeve + retaining rings
+      const sBump = weave.clone(); sBump.needsUpdate = true;
+      sBump.repeat.set((P * 1.2) / 1.25, h / 1.25);
       const sleeve = new THREE.Mesh(
-        new THREE.CylinderGeometry(r * 1.04, r * 1.04, h, 40),
-        new THREE.MeshStandardMaterial({ color: new THREE.Color(s.pc), roughness: 0.72, metalness: 0 }),
+        new THREE.CylinderGeometry(sleeveR, sleeveR, h + 0.09, 48, 1, true),
+        new THREE.MeshStandardMaterial({ color: new THREE.Color(s.pc), bumpMap: sBump, bumpScale: 0.05, roughness: 0.78, metalness: 0.04, side: THREE.DoubleSide }),
       );
-      sleeve.position.y = topY - h / 2; sleeve.castShadow = true; sleeve.receiveShadow = true;
+      sleeve.position.y = (bottomY + topY) / 2; sleeve.castShadow = true; sleeve.receiveShadow = true;
       rig.add(sleeve);
+      const cap = new THREE.Mesh(new THREE.CircleGeometry(sleeveR, 48), sleeve.material); // sleeve ka top band
+      cap.rotation.x = -Math.PI / 2; cap.position.y = topY + 0.045; cap.castShadow = true; rig.add(cap);
+      const ringMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.6 });
+      for (const y of [topY - 0.22, bottomY + 0.22]) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(sleeveR + 0.05, 0.09, 12, 48), ringMat);
+        ring.rotation.x = Math.PI / 2; ring.position.y = y; rig.add(ring);
+      }
 
-      // flag ka kapda (texture = flat artwork, pocket wala hissa kaat kar)
+      // flag ka kapda: front artwork (pocket kaat kar) + back par readable print
       const cv = document.createElement("canvas");
       renderFlat(cv, s, w, h, PREVIEW_PPI, 1, bg, logo, true);
-      const tex = new THREE.CanvasTexture(cv);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      const front = new THREE.CanvasTexture(cv);
+      front.colorSpace = THREE.SRGBColorSpace;
+      front.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
       const pPx = Math.round(P * PREVIEW_PPI);
-      tex.repeat.set((cv.width - pPx) / cv.width, 1);
-      tex.offset.set(pPx / cv.width, 0);
-      const geo = new THREE.PlaneGeometry(mw, h, Math.max(24, Math.round(mw / 1.2)), Math.max(12, Math.round(h / 2)));
-      geo.translate(r + mw / 2, topY - h / 2, 0);
-      const cloth = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.85, metalness: 0, alphaTest: 0.5 }));
-      cloth.castShadow = true; cloth.receiveShadow = true;
-      rig.add(cloth);
-      flag = { geo, base: Float32Array.from(geo.attributes.position.array as ArrayLike<number>), r, mw, h };
+      const fr = (cv.width - pPx) / cv.width, fo = pPx / cv.width;
+      front.repeat.set(fr, 1); front.offset.set(fo, 0);
+      const back = front.clone(); back.needsUpdate = true;
+      back.repeat.set(-fr, 1); back.offset.set(1, 0);   // pichhe se dekhne par bhi sidha padha jaye
 
-      rig.add(makeBase(s.base));
+      const cBump = weave.clone(); cBump.needsUpdate = true;
+      cBump.repeat.set(mw / 1.25, h / 1.25);
+      const startX = sleeveR * 0.7;
+      const geo = new THREE.PlaneGeometry(mw, h, 56, 64);
+      geo.translate(startX + mw / 2, bottomY + h / 2, 0);
+      const common = { bumpMap: cBump, bumpScale: 0.06, roughness: 0.74, metalness: 0.03, alphaTest: 0.5 } as const;
+      const frontMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ ...common, map: front, side: THREE.FrontSide }));
+      const backMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ ...common, bumpMap: cBump, map: back, side: THREE.BackSide }));
+      for (const m of [frontMesh, backMesh]) { m.castShadow = true; m.receiveShadow = true; rig.add(m); }
+      flag = { geo, base: Float32Array.from(geo.attributes.position.array as ArrayLike<number>), startX, bottomY, mw, h };
 
-      // camera target flag ke hisaab se
-      const nx = (r + mw / 2) * 0.6;
-      const dx = nx - controls.target.x;
-      controls.target.x = nx; camera.position.x += dx;
+      rig.add(makeBase(s.base, poleR));
+
+      // camera: size/pocket badle to flag ke center par target aur naya fit
+      controls.target.set(0, poleH / 2, 0);
+      const key2 = `${w}x${h}`;
+      fitSize = { w, h };
+      if (key2 !== fitKey) { fitKey = key2; userMoved = false; refit(); } else controls.update();
     },
     setWave(on, wd) { waveOn = on; wind = wd; },
     setSpin(on) { controls.autoRotate = on; },
     setView(v) {
-      const off = camera.position.clone().sub(controls.target);
-      const sph = new THREE.Spherical().setFromVector3(off);
-      sph.theta = v === "front" ? 0 : v === "side" ? 0.85 : Math.PI;
-      off.setFromSpherical(sph);
-      camera.position.copy(controls.target).add(off);
+      userMoved = false;
+      const sph = new THREE.Spherical(fitDistance(), Math.PI / 2 - 0.06, 0);
+      if (v === "side") { sph.theta = 0.85; sph.phi = Math.PI / 2 - 0.17; }
+      else if (v === "back") sph.theta = Math.PI;
+      else if (v === "top") { sph.phi = 0.12; sph.radius *= 1.05; }
+      camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(sph));
       controls.update();
     },
   };
@@ -481,15 +566,25 @@ function createViewer(host: HTMLDivElement): { api: Api; destroy: () => void } {
     raf = requestAnimationFrame(tick);
     const f = flag;
     if (f) {
-      const t = waveOn ? (performance.now() - t0) / 1000 : 1.2;
-      const amp = 0.5 + (wind / 100) * Math.min(f.mw, f.h) * 0.16;
+      // HTML wali cloth physics (inch mein): gravity sag + travelling wind wave
+      const wnd = waveOn ? Math.max(0, Math.min(1, wind / 100)) : 0;
+      const time = (performance.now() - t0) / 1000;
       const pos = f.geo.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < pos.count; i++) {
-        const bx = Math.max(0, f.base[i * 3] - f.r);        // pole se doori (0 .. mw)
-        const u = Math.min(1, bx / f.mw);
-        const ramp = Math.pow(u, 0.85);
-        const ph = bx * 0.22 - t * 2.6 + Math.sin(t * 0.8 + u * 3) * 0.4;
-        pos.setZ(i, Math.sin(ph) * amp * ramp);
+        const bx = f.base[i * 3], by = f.base[i * 3 + 1], bz = f.base[i * 3 + 2];
+        const u = Math.max(0, Math.min(1, (bx - f.startX) / f.mw));
+        const v = Math.max(0, Math.min(1, (by - f.bottomY) / f.h));
+        const sag = -(1 - wnd * 0.85) * Math.pow(u, 1.6) * 1.0 * (1 - v * 0.4);
+        let wz: number;
+        if (wnd > 0.005) {
+          const t = time * (2.2 + wnd * 2.5);
+          const primary = Math.sin(u * 4.5 - t + v * 1.6) * 1.9;
+          const secondary = Math.cos(u * 8 - t * 1.4 - v * 2.8) * 0.56;
+          wz = (primary + secondary) * Math.pow(u, 1.25) * (wnd * 1.4);
+        } else {
+          wz = Math.sin(u * 4 + v * 1.5) * 0.33 * Math.pow(u, 1.3);
+        }
+        pos.setXYZ(i, bx - Math.abs(wz) * 0.12 * u, by + sag, bz + wz);
       }
       pos.needsUpdate = true;
       f.geo.computeVertexNormals();
@@ -506,8 +601,8 @@ function createViewer(host: HTMLDivElement): { api: Api; destroy: () => void } {
       ro.disconnect();
       controls.dispose();
       clearRig();
-      disposeTree(ground);
-      envTex.dispose(); pmrem.dispose();
+      disposeTree(floor); grid.geometry.dispose(); (grid.material as THREE.Material).dispose();
+      weave.dispose(); envTex.dispose(); pmrem.dispose();
       renderer.dispose();
       el.remove();
     },
@@ -566,6 +661,14 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
       setSt((p) => ({ ...p, bgStyle: "image", bgZoom: 1, bgX: 0, bgY: 0 }));
     } catch (err) { setError(err instanceof Error ? err.message : "Image add nahi ho saki."); }
   };
+  useTemplate((file) => {
+    if (!file) return;
+    void loadImage(file).then((img) => {
+      bgImgRef.current = img;
+      setHasBgImg(true); setError("");
+      setSt((p) => ({ ...p, bgStyle: "image", bgZoom: 1, bgX: 0, bgY: 0 }));
+    }).catch(() => setError("Template add nahi ho saka."));
+  });
   const chooseLogo = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";

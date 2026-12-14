@@ -3,8 +3,25 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { DESIGN_CATEGORIES, type CatalogDesign } from "@/lib/designCatalog";
+import { SHIRT_TYPES } from "./shirtTypes";
+import { FLAG_TYPES } from "./flagTypes";
 
-const field = "w-full rounded-xl border border-[#deded6] bg-white px-3.5 py-3 text-sm text-[#171713] outline-none focus:border-[#4d6a1f]";
+const PRODUCTS = [
+  ...SHIRT_TYPES.map((t) => ({ id: `tshirt-${t.id}`, label: `T-Shirt: ${t.label}` })),
+  { id: "idcard", label: "ID Card" },
+  { id: "lanyard", label: "Lanyard" },
+  ...FLAG_TYPES.map((f) => ({ id: `flex-${f.id}`, label: `Flag: ${f.label}` })),
+];
+
+const field = "w-full rounded-xl border border-[#34364a] bg-[#11131f] px-3.5 py-3 text-sm text-[#eceef6] outline-none focus:border-[#7a35ff]";
+
+const GROUPS = [
+  { prefix: "tshirt", label: "T-Shirts" },
+  { prefix: "idcard", label: "ID Cards" },
+  { prefix: "lanyard", label: "Lanyards" },
+  { prefix: "flex", label: "Flags" },
+];
+const groupOf = (productId: string) => productId.split("-")[0];
 
 export default function AdminDashboard() {
   const [authenticated, setAuthenticated] = useState(false);
@@ -14,6 +31,7 @@ export default function AdminDashboard() {
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<string>(DESIGN_CATEGORIES[0]);
   const [popular, setPopular] = useState(false);
+  const [product, setProduct] = useState(PRODUCTS[0].id);
   const [file, setFile] = useState<File | null>(null);
   const [editingDesignId, setEditingDesignId] = useState<string | null>(null);
   const [designs, setDesigns] = useState<CatalogDesign[]>([]);
@@ -79,6 +97,7 @@ export default function AdminDashboard() {
     if (editingDesignId) form.append("id", editingDesignId);
     form.append("title", title);
     form.append("category", category);
+    form.append("product", product);
     form.append("popular", String(popular));
     if (file) form.append("file", file);
     try {
@@ -119,6 +138,7 @@ export default function AdminDashboard() {
   const editDesign = (design: CatalogDesign) => {
     setEditingDesignId(design.id);
     setTitle(design.title);
+    if (design.product) setProduct(design.product);
     setCategory(design.category);
     setPopular(design.popular);
     setFile(null);
@@ -159,70 +179,86 @@ export default function AdminDashboard() {
     }
   };
 
+  const shown = designs.filter((d) => d.product === product || (!d.product && product.startsWith("tshirt-")));
+
   if (checking) {
-    return <main className="grid min-h-screen place-items-center text-sm text-[#69695f]">Checking admin session...</main>;
+    return <main className="grid min-h-screen place-items-center text-sm bg-[#090a14] text-[#9699af]">Checking admin session...</main>;
   }
 
   if (!authenticated) {
     return (
-      <main className="grid min-h-screen place-items-center bg-[#f0efe8] px-4 py-10 text-[#171713]">
-        <form onSubmit={login} className="w-full max-w-[420px] rounded-[26px] border border-black/5 bg-white p-7 shadow-[0_24px_70px_-35px_#30302066]">
-          <Link href="/" className="text-xs font-bold tracking-[.28em] text-[#4d6a1f]">MOCKUP DESIGN ADMIN</Link>
+      <main className="grid min-h-screen place-items-center bg-[#090a14] px-4 py-10 text-[#eceef6]">
+        <form onSubmit={login} className="w-full max-w-[420px] rounded-[26px] border border-[#2a2d42] bg-[#11131f] p-7 shadow-[0_24px_70px_-35px_#30302066]">
+          <Link href="/" className="text-xs font-bold tracking-[.28em] text-[#b794ff]">MOCKUP DESIGN ADMIN</Link>
           <h1 className="mt-5 text-3xl font-bold tracking-tight">Sign in</h1>
-          <p className="mt-2 text-sm text-[#74746a]">Upload categorized designs for the customer gallery.</p>
-          <label className="mt-7 block text-xs font-semibold text-[#56564e]">
+          <p className="mt-2 text-sm text-[#9699af]">Upload categorized designs for the customer gallery.</p>
+          <label className="mt-7 block text-xs font-semibold text-[#b4b7ca]">
             Username
             <input className={`${field} mt-1.5`} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
           </label>
-          <label className="mt-4 block text-xs font-semibold text-[#56564e]">
+          <label className="mt-4 block text-xs font-semibold text-[#b4b7ca]">
             Password
             <input className={`${field} mt-1.5`} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
           </label>
           {process.env.NODE_ENV !== "production" && (
-            <p className="mt-3 rounded-lg bg-[#f4f5ef] px-3 py-2 text-xs text-[#5b634e]">
+            <p className="mt-3 rounded-lg bg-[#171927] px-3 py-2 text-xs text-[#b4b7ca]">
               Local demo login: <b>admin</b> / <b>MockupDesign123!</b>
             </p>
           )}
-          {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-          <button disabled={busy || deletingDesignId !== null} className="mt-5 h-12 w-full rounded-xl bg-[#171713] text-sm font-bold text-white disabled:opacity-50">
+          {error && <p role="alert" className="mt-4 rounded-lg bg-red-950 px-3 py-2 text-sm text-red-300">{error}</p>}
+          <button disabled={busy || deletingDesignId !== null} className="mt-5 h-12 w-full rounded-xl bg-[#6d28d9] text-sm font-bold text-white disabled:opacity-50">
             {busy ? "Signing in..." : "Sign in"}
           </button>
-          <Link href="/" className="mt-5 block text-center text-sm text-[#77776e] hover:text-black">Back to design studio</Link>
+          <Link href="/" className="mt-5 block text-center text-sm text-[#9699af] hover:text-white">Back to design studio</Link>
         </form>
       </main>
     );
   }
 
   return (
-    <main className="min-h-screen bg-[#f0efe8] px-4 py-6 text-[#171713] sm:px-8 sm:py-10">
+    <main className="min-h-screen [color-scheme:dark] bg-[#090a14] px-4 py-6 text-[#eceef6] sm:px-8 sm:py-10">
       <div className="mx-auto max-w-6xl">
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <Link href="/" className="text-xs font-bold tracking-[.28em] text-[#4d6a1f]">MOCKUP DESIGN ADMIN</Link>
+            <Link href="/" className="text-xs font-bold tracking-[.28em] text-[#b794ff]">MOCKUP DESIGN ADMIN</Link>
             <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Design library</h1>
-            <p className="mt-1 text-sm text-[#74746a]">Upload artwork and organize it for customers.</p>
+            <p className="mt-1 text-sm text-[#9699af]">Upload artwork and organize it for customers.</p>
           </div>
-          <button onClick={() => void logout()} className="rounded-xl border border-[#d6d5cd] bg-white px-4 py-2.5 text-sm font-semibold hover:bg-[#f8f8f4]">Log out</button>
+          <button onClick={() => void logout()} className="rounded-xl border border-[#34364a] bg-[#11131f] px-4 py-2.5 text-sm font-semibold hover:bg-[#171927]">Log out</button>
         </header>
 
         <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(280px,380px)_1fr]">
-          <form onSubmit={uploadDesign} className="h-fit rounded-[22px] border border-black/5 bg-white p-5 shadow-sm sm:p-6">
+          <form onSubmit={uploadDesign} className="h-fit rounded-[22px] border border-[#2a2d42] bg-[#11131f] p-5 shadow-sm sm:p-6">
             <h2 className="text-lg font-bold">{editingDesignId ? "Edit design" : "Add a design"}</h2>
-            <p className="mt-1 text-xs leading-relaxed text-[#77776e]">PNG, JPG, or WebP · up to 5 MB</p>
-            <label className="mt-5 block text-xs font-semibold text-[#56564e]">
+            <p className="mt-1 text-xs leading-relaxed text-[#9699af]">PNG, JPG, or WebP · up to 5 MB</p>
+            <label className="mt-5 block text-xs font-semibold text-[#b4b7ca]">
+              Category
+              <select className={`${field} mt-1.5`} value={groupOf(product)} onChange={(e) => setProduct(PRODUCTS.find((item) => groupOf(item.id) === e.target.value)!.id)}>
+                {GROUPS.map((group) => <option key={group.prefix} value={group.prefix}>{group.label}</option>)}
+              </select>
+            </label>
+            <label className="mt-4 block text-xs font-semibold text-[#b4b7ca]">
+              Product
+              <select className={`${field} mt-1.5`} value={product} onChange={(e) => setProduct(e.target.value)}>
+                {PRODUCTS.filter((item) => groupOf(item.id) === groupOf(product)).map((item) => (
+                  <option key={item.id} value={item.id}>{item.label.replace(/^(T-Shirt|Flag): /, "")}</option>
+                ))}
+              </select>
+            </label>
+            <label className="mt-4 block text-xs font-semibold text-[#b4b7ca]">
               Design name
               <input className={`${field} mt-1.5`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} placeholder="e.g. Neon tiger" required />
             </label>
-            <label className="mt-4 block text-xs font-semibold text-[#56564e]">
-              Category
+            <label className="mt-4 block text-xs font-semibold text-[#b4b7ca]">
+              Design style
               <select className={`${field} mt-1.5`} value={category} onChange={(e) => setCategory(e.target.value)}>
                 {DESIGN_CATEGORIES.map((item) => <option key={item}>{item}</option>)}
               </select>
             </label>
-            <label className="mt-4 block text-xs font-semibold text-[#56564e]">
+            <label className="mt-4 block text-xs font-semibold text-[#b4b7ca]">
               Artwork image{editingDesignId ? " (optional)" : ""}
               <input
-                className={`${field} mt-1.5 file:mr-3 file:rounded-lg file:border-0 file:bg-[#eeeeea] file:px-3 file:py-2 file:text-xs file:font-semibold`}
+                className={`${field} mt-1.5 file:mr-3 file:rounded-lg file:border-0 file:bg-[#2a2d42] file:text-[#eceef6] file:px-3 file:py-2 file:text-xs file:font-semibold`}
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
                 key={editingDesignId ?? "new"}
@@ -230,51 +266,51 @@ export default function AdminDashboard() {
                 required={!editingDesignId}
               />
             </label>
-            <label className="mt-4 flex cursor-pointer items-center gap-2.5 text-sm text-[#55554d]">
-              <input type="checkbox" checked={popular} onChange={(e) => setPopular(e.target.checked)} className="size-4 accent-[#4d6a1f]" />
+            <label className="mt-4 flex cursor-pointer items-center gap-2.5 text-sm text-[#b4b7ca]">
+              <input type="checkbox" checked={popular} onChange={(e) => setPopular(e.target.checked)} className="size-4 accent-[#7a35ff]" />
               Show in popular designs
             </label>
-            {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-            {notice && <p role="status" className="mt-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p>}
-            <button disabled={busy} className="mt-5 h-12 w-full rounded-xl bg-[#171713] text-sm font-bold text-white disabled:opacity-50">
+            {error && <p role="alert" className="mt-4 rounded-lg bg-red-950 px-3 py-2 text-sm text-red-300">{error}</p>}
+            {notice && <p role="status" className="mt-4 rounded-lg bg-green-950 px-3 py-2 text-sm text-green-300">{notice}</p>}
+            <button disabled={busy} className="mt-5 h-12 w-full rounded-xl bg-[#6d28d9] text-sm font-bold text-white disabled:opacity-50">
               {busy ? (editingDesignId ? "Saving..." : "Uploading...") : (editingDesignId ? "Save changes" : "Upload design")}
             </button>
             {editingDesignId && (
-              <button type="button" onClick={cancelEdit} disabled={busy} className="mt-2 h-10 w-full rounded-xl border border-[#deded6] text-sm font-semibold text-[#56564e] disabled:opacity-50">
+              <button type="button" onClick={cancelEdit} disabled={busy} className="mt-2 h-10 w-full rounded-xl border border-[#34364a] text-sm font-semibold text-[#b4b7ca] disabled:opacity-50">
                 Cancel edit
               </button>
             )}
           </form>
 
-          <section className="rounded-[22px] border border-black/5 bg-white p-5 shadow-sm sm:p-6">
+          <section className="rounded-[22px] border border-[#2a2d42] bg-[#11131f] p-5 shadow-sm sm:p-6">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-lg font-bold">Uploaded designs</h2>
-                <p className="mt-1 text-xs text-[#77776e]">{designs.length} designs in the customer library</p>
+                <p className="mt-1 text-xs text-[#9699af]">{shown.length} designs for the selected product</p>
               </div>
-              <Link href="/" className="text-xs font-semibold text-[#4d6a1f] hover:underline">Open studio →</Link>
+              <Link href="/" className="text-xs font-semibold text-[#b794ff] hover:underline">Open studio →</Link>
             </div>
-            {designs.length === 0 ? (
-              <div className="mt-6 rounded-xl border border-dashed border-[#d6d5cd] p-8 text-center text-sm text-[#77776e]">
+            {shown.length === 0 ? (
+              <div className="mt-6 rounded-xl border border-dashed border-[#34364a] p-8 text-center text-sm text-[#9699af]">
                 No designs yet. Upload the first one to make it available to customers.
               </div>
             ) : (
               <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-                {designs.map((design) => (
-                  <article key={design.id} className="overflow-hidden rounded-xl border border-[#e6e5de]">
-                    <div className="aspect-square bg-[#f4f3ee] p-3">
+                {shown.map((design) => (
+                  <article key={design.id} className="overflow-hidden rounded-xl border border-[#34364a]">
+                    <div className="aspect-square bg-[#171927] p-3">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={design.imageUrl} alt={design.title} className="size-full object-contain" />
                     </div>
                     <div className="p-3">
                       <p className="truncate text-sm font-semibold">{design.title}</p>
-                      <p className="mt-1 text-[11px] text-[#77776e]">{design.category}{design.popular ? " · Popular" : ""}</p>
+                      <p className="mt-1 text-[11px] text-[#9699af]">{design.category}{design.popular ? " · Popular" : ""}</p>
                       <div className="mt-3 flex items-center justify-between gap-2">
                         <button
                           type="button"
                           onClick={() => editDesign(design)}
                           disabled={busy || deletingDesignId !== null}
-                          className="text-xs font-semibold text-[#4d6a1f] hover:underline disabled:opacity-50"
+                          className="text-xs font-semibold text-[#b794ff] hover:underline disabled:opacity-50"
                         >
                           Edit
                         </button>
@@ -282,7 +318,7 @@ export default function AdminDashboard() {
                           type="button"
                           onClick={() => void deleteDesign(design)}
                           disabled={busy || deletingDesignId !== null}
-                          className="text-xs font-semibold text-red-700 hover:underline disabled:opacity-50"
+                          className="text-xs font-semibold text-red-300 hover:underline disabled:opacity-50"
                         >
                           {deletingDesignId === design.id ? "Deleting..." : "Delete"}
                         </button>

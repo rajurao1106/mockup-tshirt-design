@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { generateTryOn } from "@/lib/tryonProvider";
+import { clientIp, rateLimit } from "@/lib/rateLimit";
 
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const MAX_REQUEST_SIZE = 11 * 1024 * 1024;
 const TRY_ON_LIMIT = 5;
-const RATE_WINDOW = 24 * 60 * 60 * 1000;
-const rateLimits = new Map<string, { count: number; expiresAt: number }>();
+const RATE_WINDOW_SECONDS = 24 * 60 * 60;
 
 function isAllowedImageType(type: string) {
   return type === "image/jpeg" || type === "image/png" || type === "image/webp";
@@ -24,22 +24,6 @@ function matchesImageSignature(bytes: Uint8Array, type: string) {
     && bytes.length >= 12
     && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
     && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
-}
-
-function getRateLimit(ip: string) {
-  const now = Date.now();
-  for (const [key, entry] of rateLimits) {
-    if (entry.expiresAt <= now) rateLimits.delete(key);
-  }
-  const current = rateLimits.get(ip);
-  if (current && current.expiresAt > now && current.count >= TRY_ON_LIMIT) {
-    return { allowed: false, retryAfter: Math.ceil((current.expiresAt - now) / 1000) };
-  }
-  const next = current && current.expiresAt > now
-    ? { count: current.count + 1, expiresAt: current.expiresAt }
-    : { count: 1, expiresAt: now + RATE_WINDOW };
-  rateLimits.set(ip, next);
-  return { allowed: true, retryAfter: 0 };
 }
 
 export async function POST(request: Request) {
@@ -79,13 +63,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "AI Try-On is not configured yet. Please try again later." }, { status: 503 });
   }
 
-  const forwardedIp = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const ip = (forwardedIp || request.headers.get("x-real-ip")?.trim() || "unknown").slice(0, 128);
-  const rateLimit = getRateLimit(ip);
-  if (!rateLimit.allowed) {
+  const limit = await rateLimit(`tryon:${clientIp(request)}`, TRY_ON_LIMIT, RATE_WINDOW_SECONDS);
+  if (!limit.allowed) {
     return NextResponse.json(
       { error: "You’ve reached the limit of 5 try-ons in 24 hours. Please try again later." },
-      { status: 429, headers: { "Retry-After": String(rateLimit.retryAfter) } },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfter) } },
     );
   }
 

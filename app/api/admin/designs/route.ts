@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { ADMIN_COOKIE, isValidAdminSession } from "@/lib/adminAuth";
 import { DESIGN_CATEGORIES, type CatalogDesign } from "@/lib/designCatalog";
 import { readDesignCatalog, writeDesignCatalog } from "@/lib/designCatalogStore";
+import { cloudinaryConfigured, uploadDesignImage } from "@/lib/cloudinary";
 
 export async function POST(request: Request) {
   const cookieStore = await cookies();
@@ -11,10 +12,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Admin login required" }, { status: 401 });
   }
 
-  const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-  const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-  if (!cloudName || !uploadPreset) {
-    return NextResponse.json({ error: "Cloudinary cloud name and unsigned upload preset must be configured" }, { status: 503 });
+  if (!cloudinaryConfigured()) {
+    return NextResponse.json({ error: "Cloudinary cloud name, API key and API secret must be configured" }, { status: 503 });
   }
 
   let form: FormData;
@@ -26,6 +25,10 @@ export async function POST(request: Request) {
   const file = form.get("file");
   const title = String(form.get("title") ?? "").trim();
   const category = String(form.get("category") ?? "");
+  const product = String(form.get("product") ?? "");
+  if (!/^(idcard|lanyard|(tshirt|flex)-[a-z0-9-]+)$/.test(product)) {
+    return NextResponse.json({ error: "Choose a product" }, { status: 400 });
+  }
   const popular = form.get("popular") === "true";
 
   if (!(file instanceof File) || !["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
@@ -50,28 +53,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: message }, { status: 503 });
   }
 
-  const uploadForm = new FormData();
-  uploadForm.append("file", file, file.name);
-  uploadForm.append("upload_preset", uploadPreset);
-  uploadForm.append("folder", "mockwear/designs");
-  const uploaded = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`, {
-    method: "POST",
-    body: uploadForm,
-    cache: "no-store",
-  });
-  const uploadResult = await uploaded.json() as { secure_url?: string; error?: { message?: string } };
-  if (!uploaded.ok || !uploadResult.secure_url) {
-    return NextResponse.json(
-      { error: uploadResult.error?.message ?? "Cloudinary image upload failed" },
-      { status: 502 },
-    );
+  const uploaded = await uploadDesignImage(file);
+  if (!uploaded.url) {
+    return NextResponse.json({ error: uploaded.error }, { status: 502 });
   }
 
   const design: CatalogDesign = {
     id: randomUUID(),
     title,
     category: category as CatalogDesign["category"],
-    imageUrl: uploadResult.secure_url,
+    product,
+    imageUrl: uploaded.url,
     popular,
     createdAt: new Date().toISOString(),
   };
@@ -103,6 +95,10 @@ export async function PATCH(request: Request) {
   const id = String(form.get("id") ?? "");
   const title = String(form.get("title") ?? "").trim();
   const category = String(form.get("category") ?? "");
+  const product = String(form.get("product") ?? "");
+  if (!/^(idcard|lanyard|(tshirt|flex)-[a-z0-9-]+)$/.test(product)) {
+    return NextResponse.json({ error: "Choose a product" }, { status: 400 });
+  }
   const popular = form.get("popular");
   const file = form.get("file");
 
@@ -141,35 +137,22 @@ export async function PATCH(request: Request) {
 
   let imageUrl: string | undefined;
   if (file instanceof File) {
-    const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-    const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-    if (!cloudName || !uploadPreset) {
-      return NextResponse.json({ error: "Cloudinary cloud name and unsigned upload preset must be configured" }, { status: 503 });
+    if (!cloudinaryConfigured()) {
+      return NextResponse.json({ error: "Cloudinary cloud name, API key and API secret must be configured" }, { status: 503 });
     }
 
-    const uploadForm = new FormData();
-    uploadForm.append("file", file, file.name);
-    uploadForm.append("upload_preset", uploadPreset);
-    uploadForm.append("folder", "mockwear/designs");
-    const uploaded = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`, {
-      method: "POST",
-      body: uploadForm,
-      cache: "no-store",
-    });
-    const uploadResult = await uploaded.json() as { secure_url?: string; error?: { message?: string } };
-    if (!uploaded.ok || !uploadResult.secure_url) {
-      return NextResponse.json(
-        { error: uploadResult.error?.message ?? "Cloudinary image upload failed" },
-        { status: 502 },
-      );
+    const uploaded = await uploadDesignImage(file);
+    if (!uploaded.url) {
+      return NextResponse.json({ error: uploaded.error }, { status: 502 });
     }
-    imageUrl = uploadResult.secure_url;
+    imageUrl = uploaded.url;
   }
 
   const design: CatalogDesign = {
     ...current[index],
     title,
     category: category as CatalogDesign["category"],
+    product,
     popular: popular === "true",
     ...(imageUrl ? { imageUrl } : {}),
   };

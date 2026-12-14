@@ -6,6 +6,7 @@ export interface CatalogDesign {
   id: string;
   title: string;
   category: DesignCategory;
+  product?: string; // e.g. "tshirt-polo", "idcard", "lanyard", "flex-rectangle"
   imageUrl: string;
   popular: boolean;
   createdAt: string;

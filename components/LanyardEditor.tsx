@@ -1,5 +1,7 @@
 "use client";
 
+import { useTemplate } from "@/lib/templateBus";
+
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -684,6 +686,13 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
   /* ------------------------------------------------------------------ */
   /* logo handling                                                      */
   /* ------------------------------------------------------------------ */
+  useTemplate((file) => {
+    if (!file) { st.art = null; apiRef.current?.redraw(); return; }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { st.art = img; URL.revokeObjectURL(url); apiRef.current?.redraw(); };
+    img.src = url;
+  });
   const applyLogo = (keyOut: boolean) => {
     st.logoImg = keyedLogo(logoOrigRef.current, keyOut);
   };

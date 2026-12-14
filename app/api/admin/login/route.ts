@@ -1,7 +1,16 @@
 import { NextResponse } from "next/server";
 import { ADMIN_COOKIE, createAdminSession, verifyAdminCredentials } from "@/lib/adminAuth";
+import { clientIp, rateLimit } from "@/lib/rateLimit";
 
 export async function POST(request: Request) {
+  const limit = await rateLimit(`login:${clientIp(request)}`, 8, 15 * 60);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { error: "Too many login attempts. Please try again later." },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfter) } },
+    );
+  }
+
   let credentials: { username?: unknown; password?: unknown };
   try {
     credentials = await request.json();

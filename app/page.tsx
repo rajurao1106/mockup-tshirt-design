@@ -1,17 +1,13 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import HomePage from "@/components/HomePage";
 
-// three.js + fabric.js need the browser, so render the editor on the client only.
-const Mockwear = dynamic(() => import("@/components/Mockwear"), {
-  ssr: false,
-  loading: () => <div className="grid min-h-screen place-items-center text-sm text-[#6f7163]">Loading…</div>,
-});
-
+// Home page: left mein product categories, right mein product cards.
+// Card par click karte hi us product ka edit + preview editor khulta hai (T-shirt / ID card / Lanyard / Flag).
 export default function Page() {
   return (
     <main>
-      <Mockwear />
+      <HomePage />
     </main>
   );
 }

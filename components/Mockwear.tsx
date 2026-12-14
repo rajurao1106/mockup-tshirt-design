@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { Download, LoaderCircle, MessageCircle, RotateCcw, Sparkles, Upload, X } from "lucide-react";
+import { ArrowLeft, Download, LoaderCircle, MessageCircle, RotateCcw, Sparkles, Upload, X } from "lucide-react";
 import { CW, createEngine, SIDES, ZONES, type Engine, type EngineEvents, type OriginalArtwork, type SelInfo, type Side } from "@/lib/engine";
 import { DESIGN_CATEGORIES, type CatalogDesign } from "@/lib/designCatalog";
+import { TEMPLATE_PRODUCT, useTemplate } from "@/lib/templateBus";
 import { deleteSavedDesign, listSavedDesigns, loadDesign, saveDesign, type SavedDesignSummary } from "@/lib/savedDesigns";
 import { Icon, type IconName } from "./icons";
 import { SHIRT_TYPES, ShirtTypeIcon, type ShirtTypeId } from "./shirtTypes";
@@ -163,7 +164,20 @@ async function resizeForTryOn(blob: Blob, maxSide = 500): Promise<Blob> {
   );
 }
 
-export default function Mockwear() {
+export default function Mockwear({
+  initialShirtType = null,
+  initialColor,
+  onHome,
+}: {
+  initialShirtType?: ShirtTypeId | null; // home page se chuna hua shirt type
+  initialColor?: string;                  // home page se chuna hua shirt color
+  onHome?: () => void;                    // home page par wapas jaane ke liye
+} = {}) {
+  useTemplate((file) => {
+    if (!file) return;
+    eng.current?.addImageFile(file);
+    setPrintOn(true);
+  });
   const viewRef = useRef<HTMLDivElement>(null);
   const placeRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -180,14 +194,14 @@ export default function Mockwear() {
   const [side, setSide] = useState<Side>("front");
   const [editorHeight, setEditorHeight] = useState(40);
   const editorDrag = useRef(false);
-  const [color, setColor] = useState(SWATCHES[0]);
+  const [color, setColor] = useState(initialColor ?? SWATCHES[0]);
   const [sheet, setSheet] = useState<SheetName | null>(null);
   const [printOn, setPrintOn] = useState(true);
   const [spin, setSpin] = useState(false);
   const [zoomPercent, setZoomPercent] = useState(100);
-  const [designsOpen, setDesignsOpen] = useState(false);
+  const [designsOpen, setDesignsOpen] = useState(initialShirtType !== null);
   const [asidePanel, setAsidePanel] = useState<AsidePanelName | null>(null);
-  const [shirtType, setShirtType] = useState<ShirtTypeId | null>(null);
+  const [shirtType, setShirtType] = useState<ShirtTypeId | null>(initialShirtType);
   const [product, setProduct] = useState<ProductId | null>(null);
   const [idCardOpen, setIdCardOpen] = useState(false);
   const [lanyardOpen, setLanyardOpen] = useState(false);
@@ -367,6 +381,7 @@ export default function Mockwear() {
   useEffect(() => { eng.current?.setColor(color); }, [color]);
   useEffect(() => { eng.current?.setShirtType(shirtType ?? "crew-neck"); }, [shirtType, ready]);
   useEffect(() => { eng.current?.setSpin(spin); }, [spin]);
+  useEffect(() => { window.dispatchEvent(new CustomEvent(TEMPLATE_PRODUCT, { detail: `tshirt-${shirtType ?? "crew-neck"}` })); }, [shirtType]);
   useEffect(() => {
     let active = true;
     void fetch("/api/designs", { cache: "no-store" })
@@ -844,6 +859,7 @@ export default function Mockwear() {
     }
   };
   const filteredCatalog = catalog.filter((design) => {
+    if (design.product && design.product !== `tshirt-${shirtType ?? "crew-neck"}`) return false;
     const matchesCategory = catalogCategory === "All"
       || (catalogCategory === "Trending" ? design.popular : design.category === catalogCategory);
     return matchesCategory && design.title.toLowerCase().includes(catalogSearch.trim().toLowerCase());
@@ -1072,6 +1088,17 @@ export default function Mockwear() {
       />
       <header className="relative z-50 flex h-[68px] items-center justify-between border-b border-[#26283b] bg-[#0e101c]/95 px-2.5 sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5">
+          {onHome && (
+            <button
+              type="button"
+              onClick={onHome}
+              title="All products"
+              aria-label="Back to all products"
+              className="grid size-9 shrink-0 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7] transition hover:bg-[#24263a]"
+            >
+              <ArrowLeft aria-hidden="true" className="size-[17px]" />
+            </button>
+          )}
           <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#4d16ff] to-[#a91dff] text-white shadow-[0_0_22px_#751dff77]">
             <Icon name="shirt" />
           </div>

@@ -1,5 +1,7 @@
 "use client";
 
+import { useTemplate } from "@/lib/templateBus";
+
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import * as THREE from "three";
 import { ArrowLeft, Download, FileSpreadsheet, ImagePlus, RotateCcw, Search, Trash2, Upload, Users, ZoomIn, ZoomOut } from "lucide-react";
@@ -24,6 +26,7 @@ type CardImages = {
   photo: string | null;
   logo: string | null;
   signature: string | null;
+  background?: string | null; // admin template
 };
 
 const initialDetails: CardDetails = {
@@ -207,6 +210,9 @@ function drawCard(ctx: CanvasRenderingContext2D, details: CardDetails, loadedIma
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
 
+  if (loadedImages.background) {
+    drawCover(ctx, loadedImages.background, 0, 0, CARD_WIDTH, CARD_HEIGHT);
+  } else {
   const topWave = ctx.createLinearGradient(0, 0, 540, 340);
   topWave.addColorStop(0, "#5e19ff");
   topWave.addColorStop(1, "#a51eff");
@@ -229,6 +235,7 @@ function drawCard(ctx: CanvasRenderingContext2D, details: CardDetails, loadedIma
   ctx.lineTo(1000, 1585);
   ctx.closePath();
   ctx.fill();
+  }
 
   ctx.textAlign = "center";
   ctx.fillStyle = "#282638";
@@ -394,7 +401,12 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
   const current = students.find((student) => student.id === selectedId) ?? draft;
   const photoSrc = useMemo(() => resolvePhoto(current, photoFiles), [current, photoFiles]);
   const details = useMemo(() => toDetails(shared, current), [shared, current]);
-  const images = useMemo<CardImages>(() => ({ photo: photoSrc, logo: common.logo, signature: resolveSignature(current, sigFiles) ?? common.signature }), [photoSrc, common, current, sigFiles]);
+  const [background, setBackground] = useState<string | null>(null);
+  useTemplate((file) => {
+    if (!file) setBackground(null);
+    else void readImage(file).then(setBackground).catch(() => setError("Template add nahi ho saka."));
+  });
+  const images = useMemo<CardImages>(() => ({ background, photo: photoSrc, logo: common.logo, signature: resolveSignature(current, sigFiles) ?? common.signature }), [background, photoSrc, common, current, sigFiles]);
 
   const filteredStudents = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -815,6 +827,7 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
       if (!context) throw new Error("Could not create the card image.");
       const logo = common.logo ? await loadImage(common.logo) : undefined;
       const commonSignature = common.signature ? await loadImage(common.signature) : undefined;
+      const templateImage = background ? await loadImage(background) : undefined;
       for (const [index, student] of students.entries()) {
         const source = resolvePhoto(student, photoFiles);
         let photo: HTMLImageElement | undefined;
@@ -827,7 +840,7 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
           try { signature = await loadImage(ownSig); } catch { signature = commonSignature; }
         }
         if (!photo) missingPhotos += 1;
-        drawCard(context, toDetails(shared, student), { photo, logo, signature }, true);
+        drawCard(context, toDetails(shared, student), { background: templateImage, photo, logo, signature }, true);
         if (index > 0) pdf.addPage([CARD_MM_WIDTH, CARD_MM_HEIGHT], "portrait");
         pdf.addImage(canvas.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, CARD_MM_WIDTH, CARD_MM_HEIGHT);
         // let the screen update during large batches

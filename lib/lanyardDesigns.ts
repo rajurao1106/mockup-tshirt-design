@@ -6,7 +6,7 @@ export type LogoSource = HTMLImageElement | HTMLCanvasElement;
 export type LanyardState = {
   tpl: number; name: string; sub: string; font: string; upper: boolean; showSub: boolean;
   textScale: number; logoScale: number; logoShape: "original" | "rounded" | "circle"; keyWhite: boolean;
-  logoImg: LogoSource | null; bg: string; metal: "silver" | "gold" | "black"; card: boolean; sway: boolean;
+  art?: HTMLImageElement | null; logoImg: LogoSource | null; bg: string; metal: "silver" | "gold" | "black"; card: boolean; sway: boolean;
 };
 export type Template = {
   name: string;
@@ -281,7 +281,12 @@ export function renderHalf(canvas: HTMLCanvasElement, tpl: Template){
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.scale(S, S);
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, HW, H); ctx.clip();
-  tpl.draw(ctx, tpl.cur);
+  const art = st.art;
+  if (art) {
+    // admin template strap par repeat hota hai
+    const w = Math.max(1, (art.width / art.height) * H);
+    for (let x = 0; x < HW; x += w) ctx.drawImage(art, x, 0, w, H);
+  } else tpl.draw(ctx, tpl.cur);
   ctx.restore();
 }
 
