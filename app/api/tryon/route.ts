@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { generateTryOn } from "@/lib/tryonProvider";
 import { clientIp, rateLimit } from "@/lib/rateLimit";
+import { demoFromCookieHeader } from "@/lib/demoSession";
 
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const MAX_REQUEST_SIZE = 11 * 1024 * 1024;
@@ -27,6 +28,9 @@ function matchesImageSignature(bytes: Uint8Array, type: string) {
 }
 
 export async function POST(request: Request) {
+  if (demoFromCookieHeader(request.headers.get("cookie")).status !== "active") {
+    return NextResponse.json({ error: "Your demo session has ended. Please contact us to continue." }, { status: 401 });
+  }
   const contentLength = Number(request.headers.get("content-length") ?? 0);
   if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_SIZE) {
     return NextResponse.json({ error: "Total try-on upload must be 11 MB or less." }, { status: 400 });

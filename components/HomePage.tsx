@@ -16,7 +16,7 @@ const FlexEditor = dynamic(() => import("./FlexEditor"), { ssr: false, loading: 
 
 /* ---------------------------------------------------------------- catalog */
 type Kind = "tshirt" | "idcard" | "lanyard" | "flex";
-type Item = {
+export type Item = {
   key: string;
   kind: Kind;
   label: string;
@@ -32,7 +32,7 @@ const SHIRT_POPULARITY: Partial<Record<ShirtTypeId, number>> = {
 };
 const SHIRT_COLOR = "#efede8";
 
-const ITEMS: Item[] = [
+export const ITEMS: Item[] = [
   ...SHIRT_TYPES.map<Item>((t) => ({
     key: `tshirt-${t.id}`, kind: "tshirt", label: t.label.includes("T-Shirt") ? t.label : `${t.label} T-Shirt`,
     blurb: "Edit & preview", popularity: SHIRT_POPULARITY[t.id] ?? 60, shirtType: t.id,
@@ -231,7 +231,7 @@ export default function HomePage() {
 }
 
 /* ------------------------------------------------------------- product art */
-function Art({ item }: { item: Item }) {
+export function Art({ item }: { item: Item }) {
   if (item.kind === "tshirt" && item.shirtType) {
     return (
       <div className="relative size-[88%]">

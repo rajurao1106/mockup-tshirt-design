@@ -5,8 +5,8 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
 export const metadata: Metadata = {
-  title: "Mockup Design — 3D T-Shirt Mockup",
-  description: "See how your artwork sits on the fabric.",
+  title: "SolvItUp — 3D Mockups for T-Shirts, ID Cards, Lanyards & Flags",
+  description: "See your design on the product before you print it. Try the free 2-hour live mockup demo.",
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };

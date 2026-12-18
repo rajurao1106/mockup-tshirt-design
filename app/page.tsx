@@ -1,13 +1,7 @@
-"use client";
+import Landing from "@/components/Landing";
 
-import HomePage from "@/components/HomePage";
-
-// Home page: left mein product categories, right mein product cards.
-// Card par click karte hi us product ka edit + preview editor khulta hai (T-shirt / ID card / Lanyard / Flag).
+// Single landing page: navbar, hero, about, products, contact, footer.
+// Navbar ke "Try Demo" se naam + mobile ke baad 2 ghante ka session, phir mockup products page.
 export default function Page() {
-  return (
-    <main>
-      <HomePage />
-    </main>
-  );
+  return <Landing />;
 }
