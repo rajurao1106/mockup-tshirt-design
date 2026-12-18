@@ -1,10 +1,10 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { ArrowRight, Bell, Flag, Headphones, Heart, House, IdCard, LayoutGrid, List, Medal, Moon, Search, Shirt } from "lucide-react";
 import { SHIRT_TYPES, ShirtTypeIcon, type ShirtTypeId } from "./shirtTypes";
-import { FLAG_TYPES, FlagTypeIcon, type FlagTypeId } from "./flagTypes";
+import { FLAG_TYPES, type FlagTypeId } from "./flagTypes";
 import TemplatePicker from "./TemplatePicker";
 
 const Loading = () => <div className="grid min-h-screen place-items-center bg-[#090a14] text-sm text-[#9699af]">Loading…</div>;
@@ -42,25 +42,54 @@ const ITEMS: Item[] = [
   ...FLAG_TYPES.map<Item>((f) => ({ key: `flex-${f.id}`, kind: "flex", label: f.label, blurb: "3D editor", popularity: 93, flagType: f.id })),
 ];
 
-type Category = { id: "all" | Kind; label: string; icon: ReactNode; subs?: { id: string; label: string }[] };
-const CATEGORIES: Category[] = [
-  { id: "all", label: "All", icon: <CubeIcon /> },
-  { id: "tshirt", label: "T-Shirts", icon: <span className="size-6 block"><ShirtTypeIcon id="crew-neck" /></span>, subs: SHIRT_TYPES.map((t) => ({ id: t.id, label: t.label })) },
-  { id: "idcard", label: "ID Cards", icon: <IdIcon /> },
-  { id: "lanyard", label: "Lanyards", icon: <LanyardIcon /> },
-  { id: "flex", label: "Flags", icon: <span className="size-6 block"><FlagTypeIcon id="rectangle" /></span>, subs: FLAG_TYPES.map((f) => ({ id: f.id, label: f.label })) },
-];
+type CatId = "all" | Kind;
+const CATEGORIES = [
+  { id: "all", label: "All", side: "All Products", Icon: LayoutGrid },
+  { id: "tshirt", label: "T-Shirts", side: "T-Shirts", Icon: Shirt },
+  { id: "idcard", label: "ID Cards", side: "ID Cards", Icon: IdCard },
+  { id: "lanyard", label: "Lanyards", side: "Lanyards", Icon: Medal },
+  { id: "flex", label: "Flags", side: "Flags", Icon: Flag },
+] as const;
+const KIND_LABEL: Record<Kind, string> = { tshirt: "T-Shirts", idcard: "ID Cards", lanyard: "Lanyards", flex: "Flags" };
 
 type SortId = "popular" | "az" | "za";
 type OpenView = { item: Item } | null;
 
+/* ------------------------------------------------------- saved settings */
+// localStorage wali values: theme aur favourites, refresh ke baad bhi rehti hain
+const memory = new Map<string, string>();
+const listeners = new Set<() => void>();
+function subscribe(fn: () => void) {
+  listeners.add(fn);
+  window.addEventListener("storage", fn);
+  return () => { listeners.delete(fn); window.removeEventListener("storage", fn); };
+}
+function read(key: string) {
+  try { return localStorage.getItem(key) ?? memory.get(key) ?? ""; } catch { return memory.get(key) ?? ""; }
+}
+function write(key: string, value: string) {
+  memory.set(key, value);
+  try { localStorage.setItem(key, value); } catch {}
+  listeners.forEach((fn) => fn());
+}
+const useStored = (key: string) => useSyncExternalStore(subscribe, () => read(key), () => "");
+
+/* ---------------------------------------------------------------- theme */
+const LIGHT = "[--bg:#f8faff] [--panel:#ffffff] [--line:#e3e9f7] [--text:#0b1f4d] [--muted:#5b6b94] [--soft:#eef3ff] [color-scheme:light]";
+const DARK = "[--bg:#0a0f1f] [--panel:#121a30] [--line:#243052] [--text:#eef2ff] [--muted:#93a0c4] [--soft:#1b2545] [color-scheme:dark]";
+const BOX = "border border-[var(--line)] bg-[var(--panel)]";
+
 /* ------------------------------------------------------------------ page */
 export default function HomePage() {
-  const [category, setCategory] = useState<Category["id"]>("all");
-  const [sub, setSub] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [category, setCategory] = useState<CatId>("all");
+  const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortId>("popular");
+  const [layout, setLayout] = useState<"grid" | "list">("grid");
   const [view, setView] = useState<OpenView>(null);
+  const [panel, setPanel] = useState<"help" | "bell" | null>(null);
+  const dark = useStored("theme") === "dark";
+  const favRaw = useStored("favourites");
+  const favs = useMemo(() => favRaw.split(",").filter(Boolean), [favRaw]);
 
   // browser ka back button se home par wapas aana
   useEffect(() => {
@@ -78,16 +107,13 @@ export default function HomePage() {
   }, []);
 
   const list = useMemo(() => {
-    const out = ITEMS.filter((it) => {
-      if (category !== "all" && it.kind !== category) return false;
-      if (sub && (it.shirtType ?? it.flagType) !== sub) return false;
-      return true;
-    });
+    const q = query.trim().toLowerCase();
+    const out = ITEMS.filter((it) => (category === "all" || it.kind === category) && it.label.toLowerCase().includes(q));
     if (sort === "az") out.sort((a, b) => a.label.localeCompare(b.label));
     else if (sort === "za") out.sort((a, b) => b.label.localeCompare(a.label));
     else out.sort((a, b) => b.popularity - a.popularity);
     return out;
-  }, [category, sub, sort]);
+  }, [category, query, sort]);
 
   if (view) {
     const { item } = view;
@@ -98,99 +124,108 @@ export default function HomePage() {
     return <>{editor}<TemplatePicker key={item.key} initialProduct={item.key} /></>;
   }
 
-  const pick = (cat: Category["id"], subId: string | null) => { setCategory(cat); setSub(subId); };
-  const toggle = (id: string) => setExpanded((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggleFav = (key: string) => write("favourites", (favs.includes(key) ? favs.filter((k) => k !== key) : [...favs, key]).join(","));
+  const count = (id: CatId) => ITEMS.filter((it) => id === "all" || it.kind === id).length;
+  const grid = layout === "grid";
 
   return (
-    <div className="min-h-screen bg-[#090a14] font-sans text-[#eceef6] [color-scheme:dark]">
-      <div className="mx-auto max-w-[1400px] px-4 py-5 sm:px-8">
-        <div className="mb-6 flex items-center gap-2.5">
-          <div className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-[#4d16ff] to-[#a91dff] text-white shadow-[0_6px_18px_#751dff55]">
-            <span className="size-5 block"><ShirtTypeIcon id="crew-neck" /></span>
-          </div>
-          <div className="leading-tight">
-            <b className="block text-lg">Mockup Design</b>
-            <span className="text-[11px] text-[#9699af]">Design. Print. Wear.</span>
+    <div className={`${dark ? DARK : LIGHT} min-h-screen bg-[var(--bg)] font-sans text-[var(--text)] lg:grid lg:grid-cols-[260px_minmax(0,1fr)]`}>
+      {/* ---------------- sidebar ---------------- */}
+      <aside className="flex flex-col gap-4 border-b border-[var(--line)] bg-[var(--panel)] p-4 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto lg:border-b-0 lg:border-r">
+        <div className="px-2 text-4xl font-extrabold tracking-tight">Solvit<span className="text-[#ff7a00]">Up</span></div>
+        <nav aria-label="Product categories" className="hidden space-y-1 lg:block">
+          <button type="button" onClick={() => { setCategory("all"); setQuery(""); }} className="flex w-full items-center gap-4 rounded-xl bg-[#0a63e0] px-4 py-3.5 font-semibold text-white">
+            <House className="size-6" aria-hidden="true" /> Dashboard
+          </button>
+          {CATEGORIES.map(({ id, side, Icon }) => (
+            <button key={id} type="button" aria-current={category === id} onClick={() => setCategory(id)}
+              className={`flex w-full items-center gap-4 rounded-xl px-4 py-3 text-left hover:bg-[var(--soft)] ${category === id ? "bg-[var(--soft)] font-semibold" : ""}`}>
+              <Icon className="size-6" aria-hidden="true" />
+              <span className="flex-1">{side}</span>
+              <span className="grid size-8 place-items-center rounded-full bg-[var(--soft)] text-sm text-[#2f7df4]">{count(id)}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="flex flex-wrap items-center justify-between gap-2 lg:block lg:space-y-1 lg:border-t lg:border-[var(--line)] lg:pt-4">
+          <button type="button" aria-expanded={panel === "help"} onClick={() => setPanel(panel === "help" ? null : "help")} className="flex items-center gap-4 px-4 py-2">
+            <Headphones className="size-6" aria-hidden="true" /> Help &amp; Support
+          </button>
+          <button type="button" role="switch" aria-checked={dark} onClick={() => write("theme", dark ? "light" : "dark")} className="flex items-center gap-4 px-4 py-2 lg:w-full">
+            <Moon className="size-6" aria-hidden="true" /> <span className="flex-1 text-left">Dark Mode</span>
+            <span className={`flex h-7 w-12 rounded-full p-1 transition ${dark ? "justify-end bg-[#0a63e0]" : "justify-start bg-slate-300"}`}><span className="size-5 rounded-full bg-white" /></span>
+          </button>
+          {panel === "help" && <p className="w-full px-4 text-sm text-[var(--muted)]">Product card kholo, design lagao aur preview dekho.</p>}
+        </div>
+        <div className={`${BOX} mt-auto hidden items-center gap-3 rounded-2xl p-3 lg:flex`}>
+          <span className="grid size-11 place-items-center rounded-full bg-[#0a63e0] font-bold text-white">G</span>
+          <span className="leading-tight"><b className="block">Guest</b><span className="text-sm text-[var(--muted)]">Not signed in</span></span>
+        </div>
+      </aside>
+
+      {/* ---------------- content ---------------- */}
+      <main className="p-4 sm:p-7">
+        <div className="mb-6 flex items-center justify-between gap-3">
+          <label className={`${BOX} flex h-14 w-full max-w-xl items-center gap-3 rounded-full px-5 focus-within:border-[#0a63e0]`}>
+            <Search className="size-6 text-[var(--muted)]" aria-hidden="true" />
+            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search products, mockups..." aria-label="Search products" className="w-full bg-transparent outline-none" />
+          </label>
+          <div className="relative">
+            <button type="button" aria-label="Notifications" aria-expanded={panel === "bell"} onClick={() => setPanel(panel === "bell" ? null : "bell")} className={`${BOX} grid size-14 place-items-center rounded-full`}>
+              <Bell className="size-6" />
+            </button>
+            {panel === "bell" && <p className={`${BOX} absolute right-0 top-16 z-20 w-52 rounded-xl p-4 text-sm shadow-lg`}>Koi nayi notification nahi hai.</p>}
           </div>
         </div>
 
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[290px_minmax(0,1fr)] lg:gap-10">
-          {/* ---------------- left: categories ---------------- */}
-          <aside className="lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:self-start lg:overflow-y-auto" aria-label="Product categories">
-            <ul className="flex gap-2 overflow-x-auto pb-1 lg:block lg:space-y-1 lg:overflow-visible lg:pb-0">
-              {CATEGORIES.map((cat) => {
-                const active = category === cat.id && !sub;
-                const open = expanded.has(cat.id);
-                return (
-                  <li key={cat.id} className="shrink-0 lg:shrink">
-                    <div className={`flex items-center rounded-lg border-2 transition ${active ? "border-[#eceef6] bg-[#151728]" : "border-transparent hover:bg-[#151728]"}`}>
-                      <button type="button" aria-current={active ? "true" : undefined} onClick={() => pick(cat.id, null)}
-                        className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left text-[15px]">
-                        <span className="grid size-6 shrink-0 place-items-center text-[#eceef6]">{cat.icon}</span>
-                        <span className="truncate">{cat.label}</span>
-                      </button>
-                      {cat.subs && (
-                        <button type="button" aria-label={`${open ? "Collapse" : "Expand"} ${cat.label}`} aria-expanded={open}
-                          onClick={() => toggle(cat.id)} className="hidden size-10 place-items-center text-[#eceef6] lg:grid">
-                          <ChevronDown className={`size-4 transition ${open ? "rotate-180" : ""}`} aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-                    {cat.subs && open && (
-                      <ul className="mb-1 mt-1 hidden space-y-0.5 pl-11 lg:block">
-                        {cat.subs.map((s) => (
-                          <li key={s.id}>
-                            <button type="button" onClick={() => pick(cat.id, s.id)}
-                              className={`w-full rounded-md px-2.5 py-1.5 text-left text-[13px] transition hover:bg-[#151728] ${category === cat.id && sub === s.id ? "bg-[#2a1b55] font-semibold text-[#c9b2ff]" : "text-[#b4b7ca]"}`}>
-                              {s.label}
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </aside>
-
-          {/* ---------------- right: products ---------------- */}
-          <main>
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-[15px] text-[#9699af]">{list.length} Products</p>
-              <label className="flex items-center gap-3 text-[15px] text-[#9699af]">
-                Sort by:
-                <select value={sort} onChange={(e) => setSort(e.target.value as SortId)}
-                  className="h-11 rounded-xl border border-[#2a2d42] bg-[#151728] px-4 text-[#eceef6] outline-none focus:border-[#eceef6]">
-                  <option value="popular">Popular</option>
-                  <option value="az">Name (A–Z)</option>
-                  <option value="za">Name (Z–A)</option>
-                </select>
-              </label>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex max-w-full gap-3 overflow-x-auto">
+            {CATEGORIES.map(({ id, label, Icon }) => (
+              <button key={id} type="button" aria-pressed={category === id} onClick={() => setCategory(id)}
+                className={`flex shrink-0 items-center gap-2.5 rounded-full px-5 py-3 font-medium ${category === id ? "bg-[#0b3285] text-white" : BOX}`}>
+                <Icon className="size-5" aria-hidden="true" /> {label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center gap-3">
+            <label className={`${BOX} flex h-12 items-center gap-2 rounded-full px-5`}>
+              Sort by:
+              <select value={sort} onChange={(e) => setSort(e.target.value as SortId)} className="bg-[var(--panel)] outline-none">
+                <option value="popular">Popular</option>
+                <option value="az">Name (A–Z)</option>
+                <option value="za">Name (Z–A)</option>
+              </select>
+            </label>
+            <div className={`${BOX} flex gap-1 rounded-2xl p-1`}>
+              {([["grid", LayoutGrid], ["list", List]] as const).map(([id, Icon]) => (
+                <button key={id} type="button" aria-label={`${id} view`} aria-pressed={layout === id} onClick={() => setLayout(id)}
+                  className={`grid size-10 place-items-center rounded-xl ${layout === id ? "bg-[#0a63e0] text-white" : ""}`}><Icon className="size-5" /></button>
+              ))}
             </div>
-
-            <ul className="grid grid-cols-2 gap-x-4 gap-y-8 sm:gap-x-5 md:grid-cols-3 xl:grid-cols-4">
-              {list.map((item) => {
-                return (
-                  <li key={item.key}>
-                    <button type="button" onClick={() => openItem(item)} className="group block w-full text-left" aria-label={`Open ${item.label} editor`}>
-                      <div className="relative aspect-[1/1] overflow-hidden rounded-[26px] border border-[#2a2d42] bg-gradient-to-b from-[#1a1c2e] to-[#111322] transition group-hover:border-[#7a35ff] group-hover:shadow-[0_10px_30px_#0008] group-focus-visible:ring-2 group-focus-visible:ring-[#7a35ff]">
-                        <Badge3D />
-                        <div className="absolute inset-0 grid place-items-center p-5">
-                          <Art item={item} />
-                        </div>
-                      </div>
-                      <p className="mt-3 text-[15px] leading-snug text-[#b4b7ca] transition group-hover:text-white">{item.label}</p>
-                    </button>
-                    {item.kind !== "tshirt" && <p className="mt-1 text-xs text-[#71748a]">{item.blurb}</p>}
-                  </li>
-                );
-              })}
-            </ul>
-            {list.length === 0 && <p className="py-20 text-center text-[#9699af]">Is category mein abhi koi product nahi hai.</p>}
-          </main>
+          </div>
         </div>
-      </div>
+
+        <ul className={grid ? "grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5" : "space-y-3"}>
+          {list.map((item) => {
+            const fav = favs.includes(item.key);
+            return (
+              <li key={item.key} className={`${BOX} relative rounded-3xl shadow-[0_6px_22px_rgba(37,99,235,0.09)] transition hover:border-[#0a63e0]`}>
+                <button type="button" onClick={() => openItem(item)} aria-label={`Open ${item.label} editor`} className={`flex w-full text-left ${grid ? "h-full flex-col p-4" : "items-center gap-4 p-3 pr-14"}`}>
+                  <span className={`grid place-items-center ${grid ? "aspect-square w-full pt-6" : "size-20 shrink-0"}`}><Art item={item} /></span>
+                  <span className={`flex items-center justify-between gap-2 ${grid ? "mt-auto pt-2" : "flex-1"}`}>
+                    <span><b className="block text-[15px] leading-snug">{item.label}</b><span className="text-sm text-[var(--muted)]">{KIND_LABEL[item.kind]}</span></span>
+                    <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#ff8a00] text-white"><ArrowRight className="size-5" aria-hidden="true" /></span>
+                  </span>
+                </button>
+                {grid && <span className="pointer-events-none absolute left-3 top-3 rounded-full border border-[var(--line)] px-2.5 py-1 text-xs font-bold text-[#2f7df4]">3D+</span>}
+                <button type="button" aria-label={`Favourite ${item.label}`} aria-pressed={fav} onClick={() => toggleFav(item.key)} className="absolute right-3 top-3 p-1 text-[#2f7df4]">
+                  <Heart className={`size-5 ${fav ? "fill-current" : ""}`} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {list.length === 0 && <p className="py-20 text-center text-[var(--muted)]">Koi product nahi mila. Search ya category badal kar dekhein.</p>}
+      </main>
     </div>
   );
 }
@@ -279,41 +314,6 @@ function FlagArt() {
       <path d="M88 108 C112 103 128 114 156 108 L156 122 C128 128 112 117 88 122 Z" fill="#1d4ed8" />
       <rect x="104" y="62" width="40" height="26" rx="2" fill="none" stroke="#1d4ed8" strokeWidth="2" transform="rotate(-2 124 75)" />
       <text x="124" y="80" textAnchor="middle" fontSize="11" fontWeight="800" fill="#1d4ed8" fontFamily="Inter, sans-serif">LOGO</text>
-    </svg>
-  );
-}
-
-function Badge3D() {
-  return (
-    <span className="pointer-events-none absolute left-3 top-3 z-10 grid size-9 place-items-center text-[#6c6f86]" aria-hidden="true">
-      <svg viewBox="0 0 36 36" className="size-full" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M6 18 C6 22 11 25 18 25 C25 25 30 22 30 18" />
-        <path d="M27 21 L30 18 L32.5 21.5" />
-        <text x="18" y="17" textAnchor="middle" fontSize="10" fontWeight="700" fill="currentColor" stroke="none" fontFamily="Inter, sans-serif">3D</text>
-      </svg>
-    </span>
-  );
-}
-
-/* ----------------------------------------------------------- sidebar icons */
-function CubeIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 3 L20 7.5 V16.5 L12 21 L4 16.5 V7.5 Z" /><path d="M4 7.5 L12 12 L20 7.5 M12 12 V21" />
-    </svg>
-  );
-}
-function IdIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="6" y="2.5" width="12" height="19" rx="2" /><circle cx="12" cy="10.5" r="2.6" /><path d="M8.5 17c.8-2 2-2.8 3.5-2.8s2.7.8 3.5 2.8M10.5 5h3" />
-    </svg>
-  );
-}
-function LanyardIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M5 2.5 L12 13 L19 2.5 M12 13 V15.5" /><rect x="8" y="15.5" width="8" height="6" rx="1.5" />
     </svg>
   );
 }
