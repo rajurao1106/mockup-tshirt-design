@@ -962,7 +962,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
           </div>
           <div className="border-t border-[#26283b] pt-3">
             <h3 className="px-3 text-[11px] font-bold uppercase tracking-[0.09em] text-[#9699af]">Uploaded designs ({templatesFor(catalog.designs, "lanyard").length})</h3>
-            <TemplatePanel flow designs={catalog.designs} product="lanyard" loadError={catalog.error} />
+            <TemplatePanel flow hideClear designs={catalog.designs} product="lanyard" loadError={catalog.error} />
           </div>
         </aside>
 

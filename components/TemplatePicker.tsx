@@ -24,12 +24,13 @@ export function useCatalog(enabled = true) {
 }
 
 // Templates ka andar ka hissa (search, style chips, designs grid). Floating drawer aur ID card ke left sidebar, dono me use hota hai.
-export function TemplatePanel({ designs, product, loadError, onApplied, flow }: {
+export function TemplatePanel({ designs, product, loadError, onApplied, flow, hideClear }: {
   designs: CatalogDesign[];
   product: string;
   loadError?: string;
   onApplied?: () => void;
   flow?: boolean; // true: apni scroll nahi, parent ke saath scroll hota hai
+  hideClear?: boolean; // true: "Template hatao" button nahi dikhta
 }) {
   const [message, setMessage] = useState("");
   const [search, setSearch] = useState("");
@@ -79,7 +80,7 @@ export function TemplatePanel({ designs, product, loadError, onApplied, flow }: 
           ))}
         </div>
       </div>
-      {(product === "idcard" || product === "lanyard") && (
+      {!hideClear && (product === "idcard" || product === "lanyard") && (
         <button type="button" onClick={() => send(null)} className="m-3 rounded-lg border border-[#34364a] py-2 text-xs">Template hatao</button>
       )}
     </div>
