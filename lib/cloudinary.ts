@@ -6,7 +6,7 @@ export function cloudinaryConfigured() {
 
 // signed upload: API secret sirf server par rehta hai
 export async function uploadDesignImage(file: File) {
-  const folder = "mockwear/designs";
+const folder = "mockup/designs";
   const timestamp = String(Math.floor(Date.now() / 1000));
   const signature = createHash("sha1")
     .update(`folder=${folder}&timestamp=${timestamp}${process.env.CLOUDINARY_API_SECRET}`)
