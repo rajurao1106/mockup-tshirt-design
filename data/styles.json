@@ -5,5 +5,14 @@
     "Minimal",
     "Streetwear",
     "Custom"
+  ],
+  "lanyard": [
+    "Plain",
+    "Striped",
+    "Pattern",
+    "School",
+    "Corporate",
+    "Custom",
+    "demo"
   ]
 }

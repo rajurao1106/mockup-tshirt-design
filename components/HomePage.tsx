@@ -117,8 +117,8 @@ export default function HomePage({ categorySlug, itemKey }: { categorySlug?: str
       : item.kind === "idcard" ? <IdCardEditor onBack={goHome} />
       : item.kind === "lanyard" ? <LanyardEditor onBack={goHome} />
       : <FlexEditor key={item.key} initialShape={item.flagType ?? "rectangle"} onBack={goHome} />;
-    // ID card (sidebar tab) aur Lanyard (hamesha khula left panel) me Templates ka apna jagah hai, to wahan floating button nahi
-    return <>{editor}{item.kind !== "idcard" && item.kind !== "lanyard" && <TemplatePicker key={item.key} initialProduct={item.key} />}</>;
+    // ID card, Lanyard aur Flex flag me Templates ka apna (hamesha khula) panel hai, to wahan floating button nahi
+    return <>{editor}{item.kind !== "idcard" && item.kind !== "lanyard" && item.kind !== "flex" && <TemplatePicker key={item.key} initialProduct={item.key} />}</>;
   }
 
   const toggleFav = (key: string) => write("favourites", (favs.includes(key) ? favs.filter((k) => k !== key) : [...favs, key]).join(","));

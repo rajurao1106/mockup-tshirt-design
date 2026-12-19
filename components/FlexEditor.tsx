@@ -1,6 +1,7 @@
 "use client";
 
 import { useTemplate } from "@/lib/templateBus";
+import { TemplatePanel, templatesFor, useCatalog } from "./TemplatePicker";
 
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ArrowLeft, Download, ImagePlus, RotateCcw, Trash2 } from "lucide-react";
@@ -636,6 +637,9 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
 
   const shape = shapeOf(st.shapeId);
   const top = shape.pocketPos === "top";
+  const catalog = useCatalog();
+  const templateProduct = `flex-${st.shapeId}`;
+  const templateCount = templatesFor(catalog.designs, templateProduct).length;
   const update = <K extends keyof FlexState>(key: K, value: FlexState[K]) => setSt((p) => ({ ...p, [key]: value }));
 
   // 3D viewer: ek baar banta hai, baaki effects usko update karte hain
@@ -755,13 +759,26 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_380px] md:grid-rows-1">
-        <div className="relative min-h-[40vh] overflow-hidden bg-[radial-gradient(ellipse_at_50%_42%,#24253b_0%,#11131f_55%,#080912_100%)]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] md:grid-cols-[300px_minmax(0,1fr)_380px] md:grid-rows-1">
+        {/* desktop: Templates hamesha khula left panel */}
+        <aside aria-label="Flag templates" className="hidden min-h-0 flex-col border-r border-[#26283b] bg-[#0e101c] md:col-start-1 md:row-start-1 md:flex">
+          <h2 className="px-3 pt-3 text-sm font-bold">Templates ({templateCount})</h2>
+          <TemplatePanel designs={catalog.designs} product={templateProduct} loadError={catalog.error} />
+        </aside>
+
+        <div className="relative min-h-[40vh] overflow-hidden md:col-start-2 md:row-start-1 bg-[radial-gradient(ellipse_at_50%_42%,#24253b_0%,#11131f_55%,#080912_100%)]">
           <div ref={hostRef} role="img" aria-label={`${shape.label} flag 3D view`} className="absolute inset-0" />
           <p className="pointer-events-none absolute bottom-3 left-4 text-[11px] text-[#9699af]">Drag to rotate 360° · Scroll / pinch to zoom</p>
         </div>
 
-        <aside className="max-h-[46vh] min-h-0 overflow-y-auto border-t border-[#26283b] bg-[#10121f] p-4 md:max-h-none md:border-l md:border-t-0 md:p-5">
+        <aside className="max-h-[46vh] min-h-0 overflow-y-auto border-t border-[#26283b] bg-[#10121f] p-4 md:col-start-3 md:row-start-1 md:max-h-none md:border-l md:border-t-0 md:p-5">
+          {/* mobile: left panel nahi hai, isliye Templates yahin collapsible */}
+          <details className="mb-4 rounded-xl border border-[#34364a] bg-[#171927] md:hidden">
+            <summary className="flex min-h-11 cursor-pointer items-center justify-between px-3 text-sm font-semibold">Templates ({templateCount})</summary>
+            <div className="max-h-[40vh] overflow-y-auto border-t border-[#26283b]">
+              <TemplatePanel flow designs={catalog.designs} product={templateProduct} loadError={catalog.error} />
+            </div>
+          </details>
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-sm font-bold">Flag settings</h2>

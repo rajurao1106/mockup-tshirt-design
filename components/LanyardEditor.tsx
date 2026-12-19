@@ -10,7 +10,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import JSZip from "jszip";
 import * as XLSX from "xlsx";
-import { ArrowLeft, Download, FileSpreadsheet, ImageDown, RotateCcw, Upload } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, Download, FileSpreadsheet, ImageDown, LayoutGrid, ListChecks, Palette, Rotate3d, RotateCcw, Ruler, Settings2, Type as TypeIcon, Upload } from "lucide-react";
 import { FONTS, FONT_BY_KEY, H, HW, TEMPLATES, applyDesign, drawLogo, fmt, renderHalf, restoreColors, snapshotColors, st } from "@/lib/lanyardDesigns";
 
 type SceneApi = {
@@ -23,6 +23,8 @@ type SceneApi = {
   setSpin: (on: boolean) => void;
   setSize: (widthMm: number, lengthMm: number) => void;
 };
+
+type PanelTab = "designs" | "edit" | "size" | "colors" | "scene" | "batch";
 
 const METALS = { silver: [0xc9ced6, 0.22], gold: [0xd9a93b, 0.24], black: [0x2b2b30, 0.35] } as const;
 const BGS = ["#e9edf3", "#f5efe4", "#dfe9e2", "#cfd8ea", "#15171e"];
@@ -261,6 +263,9 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
   const [items, setItems] = useState<LanyardItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // mobile: neeche ka panel tabs mein bata hua hai (desktop par saare sections ek saath dikhte hain)
+  const [tab, setTab] = useState<PanelTab>("designs");
+  const [panelOpen, setPanelOpen] = useState(true);
 
   /* ------------------------------------------------------------------ */
   /* 3D scene (built once)                                              */
@@ -785,10 +790,14 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
       selectItem(parsed[0]);
       setError(skipped.length ? skipped.slice(0, 4).join(" · ") : "");
       setNotice(`${parsed.length} lanyards import ho gaye.`);
+      setTab("batch");
+      setPanelOpen(true);
     } catch (reason) {
       console.error("Could not read the lanyard ZIP.", reason);
       setNotice("");
       setError(reason instanceof Error ? reason.message : "ZIP file read nahi ho payi.");
+      setTab("edit");
+      setPanelOpen(true);
     } finally {
       setBusy(false);
     }
@@ -881,63 +890,117 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
   const downloadStrip = () => download(buildStripUrl(tpl), `${fileBase()}_lanyard_print_strip.png`);
 
   const current = TEMPLATES[tpl];
-  const fieldClass = "w-full rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2 text-sm text-[#f1f0fa] outline-none focus:border-[#8d4bff]";
-  const headerButton = "flex cursor-pointer items-center gap-2 rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2 text-xs font-semibold text-[#ececf7] hover:bg-[#24263a] sm:text-sm";
+  const activeTab: PanelTab = tab === "batch" && items.length === 0 ? "edit" : tab;
+  // mobile par sirf active tab ka section dikhe, desktop (md+) par sab
+  const show = (t: PanelTab) => (activeTab === t ? "block" : "hidden md:block");
+  const tabs: { id: PanelTab; label: string; Icon: typeof LayoutGrid }[] = [
+    { id: "designs", label: "Designs", Icon: LayoutGrid },
+    { id: "edit", label: "Edit", Icon: TypeIcon },
+    { id: "size", label: "Size", Icon: Ruler },
+    { id: "colors", label: "Colors", Icon: Palette },
+    { id: "scene", label: "Scene", Icon: Settings2 },
+    ...(items.length > 0 ? [{ id: "batch" as const, label: `Imported (${items.length})`, Icon: ListChecks }] : []),
+  ];
+  const pickTab = (id: PanelTab) => { setTab(id); setPanelOpen(true); };
+  // keyboard khulne par focused field dikhta rahe
+  const keepFocusVisible = (e: React.FocusEvent<HTMLElement>) => {
+    const el = e.target as HTMLElement;
+    if (!/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) || (el as HTMLInputElement).type === "range") return;
+    if (window.matchMedia("(min-width: 768px)").matches) return;
+    window.setTimeout(() => el.scrollIntoView({ block: "center", behavior: "smooth" }), 300);
+  };
+  const fieldClass = "w-full rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2.5 text-base text-[#f1f0fa] outline-none focus:border-[#8d4bff] md:py-2 md:text-sm";
+  const headerButton = "flex min-h-10 shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2 text-xs font-semibold text-[#ececf7] hover:bg-[#24263a] sm:text-sm";
   const labelClass = "mb-1 block text-xs font-medium text-[#9699af]";
+  const rangeClass = "h-8 w-full accent-[#8d4bff] md:h-auto";
+  const checkboxClass = "size-5 accent-[#8d4bff] md:size-4";
   const sectionTitle = "mb-3 text-[11px] font-bold uppercase tracking-[0.09em] text-[#9699af]";
-  const checkClass = "flex cursor-pointer items-center gap-2 py-1 text-sm text-[#e6e6f3]";
+  const checkClass = "flex min-h-10 cursor-pointer items-center gap-3 py-1 text-sm text-[#e6e6f3] md:min-h-0 md:gap-2";
 
   return (
-    <section className="fixed inset-0 z-[60] flex flex-col bg-[#090a14] text-[#f5f4ff]" aria-label="3D lanyard editor">
-      <header className="flex h-[68px] shrink-0 items-center justify-between gap-2 border-b border-[#26283b] bg-[#0e101c]/95 px-3 sm:px-5">
-        <div className="flex items-center gap-3">
-          <button type="button" onClick={onBack} aria-label="Back to products" className="grid size-9 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]">
+    <section className="fixed inset-0 z-[60] flex flex-col overflow-hidden bg-[#090a14] text-[#f5f4ff]" aria-label="3D lanyard editor">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#26283b] bg-[#0e101c]/95 px-2.5 sm:px-5 md:h-[68px]">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <button type="button" onClick={onBack} aria-label="Back to products" className="grid size-10 shrink-0 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]">
             <ArrowLeft aria-hidden="true" className="size-4" />
           </button>
-          <div>
-            <h1 className="text-sm font-bold sm:text-base">3D Lanyard Editor</h1>
+          <div className="min-w-0">
+            <h1 className="truncate text-sm font-bold sm:text-base">3D Lanyard Editor</h1>
             <p className="hidden text-[10px] text-[#9699af] sm:block">Design chunein, company name &amp; logo daalein, 3D mein dekhein</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <label className={headerButton}>
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <label className={`${headerButton} max-sm:px-2.5`} aria-label="Import ZIP">
             <FileSpreadsheet aria-hidden="true" className="size-4 text-[#c9a8ff]" />
             <span className="hidden sm:inline">{busy ? "Please wait…" : "Import ZIP"}</span>
             <input type="file" accept=".zip" className="sr-only" disabled={busy} onChange={(event) => void importZip(event)} />
           </label>
-          <button type="button" onClick={downloadTemplate} className={`${headerButton} hidden md:flex`}>
-            <Download aria-hidden="true" className="size-4 text-[#c9a8ff]" />
-            Template
+          <button type="button" onClick={downloadTemplate} aria-label="Download Excel template" className={`${headerButton} max-sm:px-2.5`}>
+            <FileSpreadsheet aria-hidden="true" className="size-4 text-[#c9a8ff]" />
+            <span className="hidden md:inline">Template</span>
           </button>
-          <button type="button" onClick={() => apiRef.current?.resetView()} className={headerButton}>
+          <button type="button" onClick={() => apiRef.current?.resetView()} className={`${headerButton} hidden md:flex`}>
             <RotateCcw aria-hidden="true" className="size-4 text-[#c9a8ff]" />
             <span className="hidden sm:inline">Reset view</span>
           </button>
-          <button type="button" onClick={downloadStrip} className={headerButton}>
+          <button type="button" onClick={downloadStrip} aria-label="Download print strip" className={`${headerButton} max-sm:px-2.5`}>
             <Download aria-hidden="true" className="size-4 text-[#c9a8ff]" />
             <span className="hidden sm:inline">Print strip</span>
           </button>
-          <button type="button" onClick={downloadShot} className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#5e19ff] to-[#a51eff] px-3.5 py-2 text-xs font-semibold text-white hover:brightness-110 sm:text-sm">
+          <button type="button" onClick={downloadShot} aria-label="Download 3D PNG" className="flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-gradient-to-r from-[#5e19ff] to-[#a51eff] px-3 py-2 text-xs font-semibold text-white hover:brightness-110 sm:text-sm">
             <ImageDown aria-hidden="true" className="size-4" />
-            PNG
+            <span className="max-[380px]:hidden">PNG</span>
           </button>
         </div>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col md:grid md:grid-cols-[300px_minmax(0,1fr)_372px]">
-        <div ref={stageRef} className="relative min-h-[30vh] flex-1 md:col-start-2 md:row-start-1 md:min-h-0" style={{ background: bg }}>
+        <div ref={stageRef} className="relative min-h-[28dvh] flex-1 md:col-start-2 md:row-start-1 md:min-h-0" style={{ background: bg }}>
           <canvas ref={glRef} className="absolute inset-0 block size-full touch-none" />
-          <p className="pointer-events-none absolute bottom-3 left-3 rounded-full bg-white/70 px-3 py-1.5 text-[11px] text-[#4a4f60] backdrop-blur">
-            Drag = 360° rotate · Scroll = zoom · Right-drag = move
+          <div className="absolute right-2.5 top-2.5 flex gap-2 md:hidden">
+            <button type="button" onClick={() => apiRef.current?.resetView()} aria-label="Reset view" className="grid size-10 place-items-center rounded-full bg-white/80 text-[#2b2f40] shadow backdrop-blur active:scale-95">
+              <RotateCcw aria-hidden="true" className="size-4" />
+            </button>
+            <button type="button" onClick={() => setSpin((v) => !v)} aria-label="360 degree auto-rotate" aria-pressed={spin} className={`grid size-10 place-items-center rounded-full shadow backdrop-blur active:scale-95 ${spin ? "bg-[#661cff] text-white" : "bg-white/80 text-[#2b2f40]"}`}>
+              <Rotate3d aria-hidden="true" className="size-4" />
+            </button>
+          </div>
+          <p className="pointer-events-none absolute bottom-2.5 left-2.5 max-w-[calc(100%-1.25rem)] rounded-full bg-white/75 px-3 py-1.5 text-[11px] text-[#4a4f60] backdrop-blur md:bottom-3 md:left-3">
+            <span className="md:hidden">Drag = rotate · Pinch = zoom · 2 fingers = move</span>
+            <span className="hidden md:inline">Drag = 360° rotate · Scroll = zoom · Right-drag = move</span>
           </p>
         </div>
 
-        <aside aria-label="Lanyard templates" className="max-h-[24vh] min-h-0 overflow-y-auto border-t border-[#26283b] bg-[#0e101c] md:col-start-1 md:row-start-1 md:max-h-none md:border-r md:border-t-0">
+        {/* mobile: tab bar + bottom panel. md+: panel "contents" ban jata hai aur 3 columns wahi purane rehte hain */}
+        <div className="flex shrink-0 flex-col border-t border-[#26283b] bg-[#0e101c] pb-[env(safe-area-inset-bottom)] md:contents">
+          <div className="flex shrink-0 items-center md:hidden">
+            <nav aria-label="Editor sections" role="tablist" className="flex min-w-0 flex-1 gap-1 overflow-x-auto px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {tabs.map(({ id, label, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === id}
+                  onClick={() => pickTab(id)}
+                  className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition ${activeTab === id && panelOpen ? "bg-[#661cff] text-white" : "bg-[#171927] text-[#b8b9cc]"}`}
+                >
+                  <Icon aria-hidden="true" className="size-4" />
+                  {label}
+                </button>
+              ))}
+            </nav>
+            <button type="button" onClick={() => setPanelOpen((v) => !v)} aria-label={panelOpen ? "Panel chhupao, 3D bada dekho" : "Panel kholo"} aria-expanded={panelOpen} className="mr-2 grid size-10 shrink-0 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7]">
+              {panelOpen ? <ChevronDown aria-hidden="true" className="size-5" /> : <ChevronUp aria-hidden="true" className="size-5" />}
+            </button>
+          </div>
+
+
+        <aside aria-label="Lanyard templates" className={`${panelOpen && activeTab === "designs" ? "block" : "hidden"} h-[42dvh] min-h-0 overflow-y-auto overscroll-contain border-t border-[#26283b] bg-[#0e101c] md:col-start-1 md:row-start-1 md:block md:h-auto md:border-r md:border-t-0`}>
           <div className="p-3">
             <h2 className="text-sm font-bold">Templates</h2>
             <p className="mt-0.5 text-[10px] text-[#9699af]">Design chunein, 3D me turant dikhega</p>
             <h3 className={`${sectionTitle} mt-4`}>Built-in designs ({TEMPLATES.length})</h3>
-            <div className="grid gap-2">
+            <div className="grid grid-cols-2 gap-2 md:grid-cols-1">
               {TEMPLATES.map((t, i) => (
                 <button
                   key={t.name}
@@ -966,21 +1029,21 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
           </div>
         </aside>
 
-        <aside className="max-h-[36vh] overflow-y-auto border-t border-[#26283b] bg-[#0e101c] md:col-start-3 md:row-start-1 md:max-h-none md:border-l md:border-t-0">
+        <aside onFocus={keepFocusVisible} className={`${panelOpen && activeTab !== "designs" ? "block" : "hidden"} h-[42dvh] overflow-y-auto overscroll-contain border-t border-[#26283b] bg-[#0e101c] md:col-start-3 md:row-start-1 md:block md:h-auto md:border-l md:border-t-0`}>
           {error && <p className="m-4 rounded-xl border border-[#7a2a3a] bg-[#2a1219] p-3 text-xs text-[#ffb4c0]" role="alert">{error}</p>}
 
           {notice && <p className="m-4 rounded-xl border border-[#2a6a4a] bg-[#10231a] p-3 text-xs text-[#a9f0c8]" role="status">{notice}</p>}
 
           {items.length > 0 && (
-            <div className="border-b border-[#26283b] p-4">
+            <div className={`${show("batch")} border-b border-[#26283b] p-4`}>
               <h2 className={sectionTitle}>Imported lanyards ({items.length})</h2>
-              <div className="grid max-h-52 gap-1.5 overflow-y-auto pr-1">
+              <div className="grid max-h-60 gap-1.5 overflow-y-auto pr-1">
                 {items.map((item, i) => (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => selectItem(item)}
-                    className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm transition ${item.id === selectedId ? "border-[#8d4bff] bg-[#1d1f33]" : "border-[#292c40] bg-[#171927] hover:bg-[#1d2033]"}`}
+                    className={`flex min-h-11 items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm transition ${item.id === selectedId ? "border-[#8d4bff] bg-[#1d1f33]" : "border-[#292c40] bg-[#171927] hover:bg-[#1d2033]"}`}
                   >
                     <span className="w-5 shrink-0 text-xs text-[#9699af]">{i + 1}</span>
                     <span className="min-w-0 flex-1 truncate font-semibold text-[#ececf7]">{item.name}</span>
@@ -996,7 +1059,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
             </div>
           )}
 
-          <div className="border-b border-[#26283b] p-4">
+          <div className={`${show("edit")} border-b border-[#26283b] p-4`}>
             <h2 className={sectionTitle}>1 · Company details</h2>
             <label className="mb-3 block">
               <span className={labelClass}>Company / school name</span>
@@ -1008,7 +1071,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
             </label>
             <span className={labelClass}>Logo (PNG / JPG / SVG)</span>
             <div className="mb-2 flex items-center gap-3">
-              <canvas ref={logoPrevRef} width={104} height={104} className="size-[52px] rounded-lg border border-dashed border-[#44475e] bg-[#171927]" />
+              <canvas ref={logoPrevRef} width={104} height={104} className="size-[52px] shrink-0 rounded-lg border border-dashed border-[#44475e] bg-[#171927]" />
               <label className={`${headerButton} flex-1 justify-center`}>
                 <Upload aria-hidden="true" className="size-4 text-[#c9a8ff]" />
                 Upload logo
@@ -1016,7 +1079,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
               </label>
               <button type="button" onClick={clearLogo} className={headerButton}>Remove</button>
             </div>
-            <label className={checkClass}><input type="checkbox" className="accent-[#8d4bff]" checked={keyWhite} onChange={(e) => toggleKey(e.target.checked)} /> Logo ka white background hatao</label>
+            <label className={checkClass}><input type="checkbox" className={checkboxClass} checked={keyWhite} onChange={(e) => toggleKey(e.target.checked)} /> Logo ka white background hatao</label>
             <label className="mt-2 block">
               <span className={labelClass}>Logo shape</span>
               <select className={fieldClass} value={logoShape} onChange={(e) => setLogoShape(e.target.value as typeof logoShape)}>
@@ -1027,11 +1090,11 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
             </label>
             <label className="mt-3 block">
               <span className={labelClass}>Logo size · {logoScale}%</span>
-              <input type="range" min={50} max={140} value={logoScale} onChange={(e) => setLogoScale(Number(e.target.value))} className="w-full accent-[#8d4bff]" />
+              <input type="range" min={50} max={140} value={logoScale} onChange={(e) => setLogoScale(Number(e.target.value))} className={rangeClass} />
             </label>
             <label className="mt-2 block">
               <span className={labelClass}>Text size · {textScale}%</span>
-              <input type="range" min={50} max={130} value={textScale} onChange={(e) => setTextScale(Number(e.target.value))} className="w-full accent-[#8d4bff]" />
+              <input type="range" min={50} max={130} value={textScale} onChange={(e) => setTextScale(Number(e.target.value))} className={rangeClass} />
             </label>
             <label className="mt-2 block">
               <span className={labelClass}>Font</span>
@@ -1039,52 +1102,52 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
                 {FONTS.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
               </select>
             </label>
-            <label className={`${checkClass} mt-2`}><input type="checkbox" className="accent-[#8d4bff]" checked={upper} onChange={(e) => setUpper(e.target.checked)} /> CAPITAL letters</label>
-            <label className={checkClass}><input type="checkbox" className="accent-[#8d4bff]" checked={showSub} onChange={(e) => setShowSub(e.target.checked)} /> Tagline dikhao</label>
+            <label className={`${checkClass} mt-2`}><input type="checkbox" className={checkboxClass} checked={upper} onChange={(e) => setUpper(e.target.checked)} /> CAPITAL letters</label>
+            <label className={checkClass}><input type="checkbox" className={checkboxClass} checked={showSub} onChange={(e) => setShowSub(e.target.checked)} /> Tagline dikhao</label>
           </div>
 
-          <div className="border-b border-[#26283b] p-4">
+          <div className={`${show("size")} border-b border-[#26283b] p-4`}>
             <h2 className={sectionTitle}>2 · Lanyard size</h2>
             <label className="block">
               <span className={labelClass}>Width · {widthMm} mm</span>
-              <input type="range" min={WIDTH_RANGE[0]} max={WIDTH_RANGE[1]} step={1} value={clampNum(widthMm, WIDTH_RANGE)} onChange={(e) => setWidthMm(Number(e.target.value))} className="w-full accent-[#8d4bff]" />
+              <input type="range" min={WIDTH_RANGE[0]} max={WIDTH_RANGE[1]} step={1} value={clampNum(widthMm, WIDTH_RANGE)} onChange={(e) => setWidthMm(Number(e.target.value))} className={rangeClass} />
             </label>
             <label className="mt-2 block">
               <span className={labelClass}>Length · {lengthMm} mm</span>
-              <input type="range" min={LENGTH_RANGE[0]} max={LENGTH_RANGE[1]} step={10} value={clampNum(lengthMm, LENGTH_RANGE)} onChange={(e) => setLengthMm(Number(e.target.value))} className="w-full accent-[#8d4bff]" />
+              <input type="range" min={LENGTH_RANGE[0]} max={LENGTH_RANGE[1]} step={10} value={clampNum(lengthMm, LENGTH_RANGE)} onChange={(e) => setLengthMm(Number(e.target.value))} className={rangeClass} />
             </label>
             <div className="mt-3 grid grid-cols-2 gap-3">
               <label className="block">
                 <span className={labelClass}>Width (mm)</span>
-                <input type="number" className={fieldClass} value={Number.isFinite(widthMm) ? widthMm : ""}
+                <input type="number" inputMode="numeric" className={fieldClass} value={Number.isFinite(widthMm) ? widthMm : ""}
                   onChange={(e) => setWidthMm(e.target.value === "" ? NaN : Number(e.target.value))}
                   onBlur={() => setWidthMm((v) => clampNum(Number.isFinite(v) ? v : DEFAULT_WIDTH_MM, WIDTH_RANGE))} />
               </label>
               <label className="block">
                 <span className={labelClass}>Length (mm)</span>
-                <input type="number" className={fieldClass} value={Number.isFinite(lengthMm) ? lengthMm : ""}
+                <input type="number" inputMode="numeric" className={fieldClass} value={Number.isFinite(lengthMm) ? lengthMm : ""}
                   onChange={(e) => setLengthMm(e.target.value === "" ? NaN : Number(e.target.value))}
                   onBlur={() => setLengthMm((v) => clampNum(Number.isFinite(v) ? v : DEFAULT_LENGTH_MM, LENGTH_RANGE))} />
               </label>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {[[10, 900], [15, 900], [20, 900], [25, 900]].map(([w, l]) => (
-                <button key={w} type="button" onClick={() => { setWidthMm(w); setLengthMm(l); }} className="rounded-lg border border-[#34364a] bg-[#171927] px-2 py-1 text-[11px] text-[#ececf7] hover:bg-[#24263a]">{w}×{l}</button>
+                <button key={w} type="button" onClick={() => { setWidthMm(w); setLengthMm(l); }} className="min-h-9 rounded-lg border border-[#34364a] bg-[#171927] px-3 py-1 text-xs text-[#ececf7] hover:bg-[#24263a] md:min-h-0 md:px-2 md:text-[11px]">{w}×{l}</button>
               ))}
             </div>
             <p className="mt-2 text-[11px] text-[#9699af]">Excel mein \"Width (mm)\" aur \"Length (mm)\" columns se bhi aata hai. Length = poora loop.</p>
           </div>
 
-          <div className="border-b border-[#26283b] p-4">
+          <div className={`${show("colors")} border-b border-[#26283b] p-4`}>
             <h2 className={sectionTitle}>3 · Colors</h2>
             <div className="grid grid-cols-2 gap-2" key={`${tpl}-${colorTick > -1 ? "c" : ""}`}>
               {current.colors.map(([label], i) => (
-                <label key={`${tpl}-${label}-${i}`} className="flex items-center gap-2 rounded-xl border border-[#34364a] bg-[#171927] px-2 py-1.5 text-xs text-[#ececf7]">
+                <label key={`${tpl}-${label}-${i}`} className="flex min-h-11 items-center gap-2 rounded-xl border border-[#34364a] bg-[#171927] px-2 py-1.5 text-xs text-[#ececf7] md:min-h-0">
                   <input
                     type="color"
                     value={current.cur[i]}
                     onChange={(e) => { current.cur[i] = e.target.value; setColorTick((n) => n + 1); }}
-                    className="size-7 shrink-0 cursor-pointer border-0 bg-transparent p-0"
+                    className="size-9 shrink-0 cursor-pointer border-0 bg-transparent p-0 md:size-7"
                   />
                   {label}
                 </label>
@@ -1099,14 +1162,14 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
             </button>
           </div>
 
-          <div className="border-b border-[#26283b] p-4">
+          <div className={`${show("scene")} border-b border-[#26283b] p-4`}>
             <h2 className={sectionTitle}>4 · Scene</h2>
             <span className={labelClass}>Background</span>
-            <div className="mb-3 flex items-center gap-2">
+            <div className="mb-3 flex flex-wrap items-center gap-2.5">
               {BGS.map((c) => (
-                <button key={c} type="button" aria-label={`Background ${c}`} onClick={() => setBg(c)} style={{ background: c }} className={`size-7 rounded-full border-2 ${bg === c ? "border-[#8d4bff]" : "border-[#44475e]"}`} />
+                <button key={c} type="button" aria-label={`Background ${c}`} onClick={() => setBg(c)} style={{ background: c }} className={`size-9 rounded-full border-2 md:size-7 ${bg === c ? "border-[#8d4bff]" : "border-[#44475e]"}`} />
               ))}
-              <input type="color" value={bg} onChange={(e) => setBg(e.target.value)} aria-label="Custom background" className="size-7 cursor-pointer rounded-full border-0 bg-transparent p-0" />
+              <input type="color" value={bg} onChange={(e) => setBg(e.target.value)} aria-label="Custom background" className="size-9 cursor-pointer md:size-7 rounded-full border-0 bg-transparent p-0" />
             </div>
             <label className="block">
               <span className={labelClass}>Metal finish (clip)</span>
@@ -1116,15 +1179,16 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
                 <option value="black">Black</option>
               </select>
             </label>
-            <label className={`${checkClass} mt-2`}><input type="checkbox" className="accent-[#8d4bff]" checked={card} onChange={(e) => setCard(e.target.checked)} /> ID card dikhao</label>
-            <label className={`${checkClass} mt-2`}><input type="checkbox" className="accent-[#8d4bff]" checked={spin} onChange={(e) => setSpin(e.target.checked)} /> 360° auto-rotate</label>
-            <label className={checkClass}><input type="checkbox" className="accent-[#8d4bff]" checked={sway} onChange={(e) => setSway(e.target.checked)} /> Halka sa hilne ka animation</label>
+            <label className={`${checkClass} mt-2`}><input type="checkbox" className={checkboxClass} checked={card} onChange={(e) => setCard(e.target.checked)} /> ID card dikhao</label>
+            <label className={`${checkClass} mt-2`}><input type="checkbox" className={checkboxClass} checked={spin} onChange={(e) => setSpin(e.target.checked)} /> 360° auto-rotate</label>
+            <label className={checkClass}><input type="checkbox" className={checkboxClass} checked={sway} onChange={(e) => setSway(e.target.checked)} /> Halka sa hilne ka animation</label>
           </div>
 
-          <p className="p-4 text-xs leading-relaxed text-[#9699af]">
+          <p className="hidden p-4 text-xs leading-relaxed text-[#9699af] md:block">
             &quot;Print strip&quot; poori lanyard ek flat strip ki tarah download karta hai (left half seedha, right half 180° ghooma hua), jo printer ko bheja ja sakta hai.
           </p>
         </aside>
+        </div>
       </div>
     </section>
   );

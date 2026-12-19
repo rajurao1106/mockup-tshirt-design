@@ -1,5 +1,23 @@
 [
   {
+    "id": "ad065eda-efa6-4880-ad99-e398739e89dc",
+    "title": "Rectangle Flag 1",
+    "category": "Custom",
+    "product": "flex-rectangle",
+    "imageUrl": "https://res.cloudinary.com/svmo2dro/image/upload/v1797684354/mockup/designs/oftv6tlcc5rtzlygk4jx.png",
+    "popular": false,
+    "createdAt": "2026-12-19T12:45:55.669Z"
+  },
+  {
+    "id": "15983a5f-01de-4cab-8e16-22a7ad89b512",
+    "title": "Lanyard 1",
+    "category": "Custom",
+    "product": "lanyard",
+    "imageUrl": "https://res.cloudinary.com/svmo2dro/image/upload/v1797683780/mockup/designs/rtayvx0mpilb4rfvz5lq.png",
+    "popular": false,
+    "createdAt": "2026-12-19T12:36:21.117Z"
+  },
+  {
     "id": "225aa4f8-b284-47e7-be56-73b41b3d6fdc",
     "title": "sdf",
     "category": "Anime",
