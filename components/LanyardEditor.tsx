@@ -1,6 +1,7 @@
 "use client";
 
 import { useTemplate } from "@/lib/templateBus";
+import { TemplatePanel, templatesFor, useCatalog } from "./TemplatePicker";
 
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import * as THREE from "three";
@@ -235,6 +236,8 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
   const logoOrigRef = useRef<HTMLCanvasElement | null>(null);
 
   const [tpl, setTpl] = useState(0);
+  const [artOn, setArtOn] = useState(false); // admin ka uploaded template strap par laga hai
+  const catalog = useCatalog();
   const [name, setName] = useState("YOUR COMPANY NAME");
   const [sub, setSub] = useState("TAGLINE OR SUB TITLE HERE");
   const [font, setFont] = useState("Montserrat");
@@ -687,12 +690,19 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
   /* logo handling                                                      */
   /* ------------------------------------------------------------------ */
   useTemplate((file) => {
-    if (!file) { st.art = null; apiRef.current?.redraw(); return; }
+    if (!file) { st.art = null; setArtOn(false); apiRef.current?.redraw(); return; }
     const url = URL.createObjectURL(file);
     const img = new Image();
-    img.onload = () => { st.art = img; URL.revokeObjectURL(url); apiRef.current?.redraw(); };
+    img.onload = () => { st.art = img; setArtOn(true); URL.revokeObjectURL(url); apiRef.current?.redraw(); };
     img.src = url;
   });
+  // built-in design chunne par admin ka uploaded template hat jata hai
+  const pickBuiltIn = (index: number) => {
+    st.art = null;
+    setArtOn(false);
+    setTpl(index);
+    apiRef.current?.redraw();
+  };
   const applyLogo = (keyOut: boolean) => {
     st.logoImg = keyedLogo(logoOrigRef.current, keyOut);
   };
@@ -914,15 +924,49 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col md:grid md:grid-cols-[1fr_372px]">
-        <div ref={stageRef} className="relative min-h-[42vh] flex-1 md:min-h-0" style={{ background: bg }}>
+      <div className="flex min-h-0 flex-1 flex-col md:grid md:grid-cols-[300px_minmax(0,1fr)_372px]">
+        <div ref={stageRef} className="relative min-h-[30vh] flex-1 md:col-start-2 md:row-start-1 md:min-h-0" style={{ background: bg }}>
           <canvas ref={glRef} className="absolute inset-0 block size-full touch-none" />
           <p className="pointer-events-none absolute bottom-3 left-3 rounded-full bg-white/70 px-3 py-1.5 text-[11px] text-[#4a4f60] backdrop-blur">
             Drag = 360° rotate · Scroll = zoom · Right-drag = move
           </p>
         </div>
 
-        <aside className="max-h-[48vh] overflow-y-auto border-t border-[#26283b] bg-[#0e101c] md:max-h-none md:border-l md:border-t-0">
+        <aside aria-label="Lanyard templates" className="max-h-[24vh] min-h-0 overflow-y-auto border-t border-[#26283b] bg-[#0e101c] md:col-start-1 md:row-start-1 md:max-h-none md:border-r md:border-t-0">
+          <div className="p-3">
+            <h2 className="text-sm font-bold">Templates</h2>
+            <p className="mt-0.5 text-[10px] text-[#9699af]">Design chunein, 3D me turant dikhega</p>
+            <h3 className={`${sectionTitle} mt-4`}>Built-in designs ({TEMPLATES.length})</h3>
+            <div className="grid gap-2">
+              {TEMPLATES.map((t, i) => (
+                <button
+                  key={t.name}
+                  type="button"
+                  onClick={() => pickBuiltIn(i)}
+                  aria-pressed={!artOn && i === tpl}
+                  className={`rounded-xl border-2 p-1.5 text-left transition ${!artOn && i === tpl ? "border-[#8d4bff] bg-[#1d1f33] shadow-[0_0_16px_#702aff33]" : "border-transparent bg-[#171927] hover:border-[#34364a]"}`}
+                >
+                  <canvas
+                    ref={(el) => { thumbRefs.current[i] = el; }}
+                    width={600}
+                    height={Math.round((H * 600) / 640)}
+                    className="block h-auto w-full rounded"
+                  />
+                  <span className="mt-1.5 block px-0.5 text-xs font-semibold text-[#ececf7]">
+                    <i className="mr-1 font-medium not-italic text-[#9699af]">{i + 1}</i>
+                    {t.name}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="border-t border-[#26283b] pt-3">
+            <h3 className="px-3 text-[11px] font-bold uppercase tracking-[0.09em] text-[#9699af]">Uploaded designs ({templatesFor(catalog.designs, "lanyard").length})</h3>
+            <TemplatePanel flow designs={catalog.designs} product="lanyard" loadError={catalog.error} />
+          </div>
+        </aside>
+
+        <aside className="max-h-[36vh] overflow-y-auto border-t border-[#26283b] bg-[#0e101c] md:col-start-3 md:row-start-1 md:max-h-none md:border-l md:border-t-0">
           {error && <p className="m-4 rounded-xl border border-[#7a2a3a] bg-[#2a1219] p-3 text-xs text-[#ffb4c0]" role="alert">{error}</p>}
 
           {notice && <p className="m-4 rounded-xl border border-[#2a6a4a] bg-[#10231a] p-3 text-xs text-[#a9f0c8]" role="status">{notice}</p>}
@@ -953,32 +997,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
           )}
 
           <div className="border-b border-[#26283b] p-4">
-            <h2 className={sectionTitle}>1 · Select design</h2>
-            <div className="grid gap-2">
-              {TEMPLATES.map((t, i) => (
-                <button
-                  key={t.name}
-                  type="button"
-                  onClick={() => setTpl(i)}
-                  className={`rounded-xl border-2 p-1.5 text-left transition ${i === tpl ? "border-[#8d4bff] bg-[#1d1f33] shadow-[0_0_16px_#702aff33]" : "border-transparent bg-[#171927] hover:bg-[#1d2033]"}`}
-                >
-                  <canvas
-                    ref={(el) => { thumbRefs.current[i] = el; }}
-                    width={600}
-                    height={Math.round((H * 600) / 640)}
-                    className="block h-auto w-full rounded"
-                  />
-                  <span className="mt-1.5 block px-0.5 text-xs font-semibold text-[#ececf7]">
-                    <i className="mr-1 font-medium not-italic text-[#9699af]">{i + 1}</i>
-                    {t.name}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="border-b border-[#26283b] p-4">
-            <h2 className={sectionTitle}>2 · Company details</h2>
+            <h2 className={sectionTitle}>1 · Company details</h2>
             <label className="mb-3 block">
               <span className={labelClass}>Company / school name</span>
               <input className={fieldClass} maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
@@ -1025,7 +1044,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
           </div>
 
           <div className="border-b border-[#26283b] p-4">
-            <h2 className={sectionTitle}>3 · Lanyard size</h2>
+            <h2 className={sectionTitle}>2 · Lanyard size</h2>
             <label className="block">
               <span className={labelClass}>Width · {widthMm} mm</span>
               <input type="range" min={WIDTH_RANGE[0]} max={WIDTH_RANGE[1]} step={1} value={clampNum(widthMm, WIDTH_RANGE)} onChange={(e) => setWidthMm(Number(e.target.value))} className="w-full accent-[#8d4bff]" />
@@ -1057,7 +1076,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
           </div>
 
           <div className="border-b border-[#26283b] p-4">
-            <h2 className={sectionTitle}>4 · Colors</h2>
+            <h2 className={sectionTitle}>3 · Colors</h2>
             <div className="grid grid-cols-2 gap-2" key={`${tpl}-${colorTick > -1 ? "c" : ""}`}>
               {current.colors.map(([label], i) => (
                 <label key={`${tpl}-${label}-${i}`} className="flex items-center gap-2 rounded-xl border border-[#34364a] bg-[#171927] px-2 py-1.5 text-xs text-[#ececf7]">
@@ -1081,7 +1100,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
           </div>
 
           <div className="border-b border-[#26283b] p-4">
-            <h2 className={sectionTitle}>5 · Scene</h2>
+            <h2 className={sectionTitle}>4 · Scene</h2>
             <span className={labelClass}>Background</span>
             <div className="mb-3 flex items-center gap-2">
               {BGS.map((c) => (

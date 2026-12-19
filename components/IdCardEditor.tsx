@@ -1,10 +1,11 @@
 "use client";
 
 import { useTemplate } from "@/lib/templateBus";
+import { TemplatePanel, templatesFor, useCatalog } from "./TemplatePicker";
 
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import * as THREE from "three";
-import { ArrowLeft, ClipboardList, Copy, Download, FileSpreadsheet, ImagePlus, Loader2, Lock, MessageCircle, RotateCcw, Save, Search, Send, Trash2, Upload, Users, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowLeft, ClipboardList, Copy, Download, FileSpreadsheet, ImagePlus, LayoutTemplate, Loader2, Lock, MessageCircle, RotateCcw, Save, Search, Send, Trash2, Upload, Users, ZoomIn, ZoomOut } from "lucide-react";
 import { DEFAULT_LAYOUT, LAYOUT_LIMITS, STATUS_LABEL, type LogoLayout, type OrderStatus, type PublicOrder, type StoredStudent } from "@/lib/idcardTypes";
 import { backgroundForUpload, createOrder, logoForUpload, photoForUpload, schoolApi } from "@/lib/idcardClient";
 import * as XLSX from "xlsx"; // npm install xlsx
@@ -407,6 +408,11 @@ export default function IdCardEditor({ onBack, school }: { onBack: () => void; s
   const [shared, setShared] = useState<Shared>(initialOrder ? { school: initialOrder.common.school === initialDetails.school ? "" : initialOrder.common.school, place: initialOrder.common.place === initialDetails.place ? "" : initialOrder.common.place, session: initialOrder.common.session } : { school: initialDetails.school, place: initialDetails.place, session: initialDetails.session });
   const [draft, setDraft] = useState<Student>(school ? blankSchoolStudent : blankStudent);
   const [students, setStudents] = useState<Student[]>(() => (initialOrder ? initialOrder.students.map(toLocalStudent) : []));
+  // left sidebar: Students aur Templates ek hi jagah, tab se badalte hain (school portal me sirf Students)
+  const [leftTab, setLeftTab] = useState<"students" | "templates">("students");
+  const catalog = useCatalog(!school);
+  const templateCount = templatesFor(catalog.designs, "idcard").length;
+  const showTemplates = !school && leftTab === "templates";
   const [selectedId, setSelectedId] = useState<string | null>(() => (initialOrder && initialOrder.status !== "awaiting" && initialOrder.students.length ? initialOrder.students[0].id : null));
   const [search, setSearch] = useState("");
   const [common, setCommon] = useState<{ logo: string | null; signature: string | null }>({
@@ -1159,7 +1165,31 @@ export default function IdCardEditor({ onBack, school }: { onBack: () => void; s
       </header>
 
       <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] md:grid-cols-[260px_minmax(0,1fr)_360px] md:grid-rows-1">
-        <aside className="flex max-h-[26vh] min-h-0 flex-col border-b border-[#26283b] bg-[#10121f] md:max-h-none md:border-b-0 md:border-r">
+        <aside className={`flex min-h-0 flex-col border-b border-[#26283b] bg-[#10121f] md:max-h-none md:border-b-0 md:border-r ${showTemplates ? "max-h-[40vh]" : "max-h-[26vh]"}`}>
+          {!school && (
+            <div role="tablist" aria-label="Students aur Templates" className="flex shrink-0 gap-1 border-b border-[#26283b] p-2">
+              {([
+                { id: "students", label: `Students (${students.length})`, Icon: Users },
+                { id: "templates", label: `Templates (${templateCount})`, Icon: LayoutTemplate },
+              ] as const).map(({ id, label, Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={leftTab === id}
+                  onClick={() => setLeftTab(id)}
+                  className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-[11px] font-semibold transition ${leftTab === id ? "bg-[#661cff] text-white" : "bg-[#171927] text-[#b8b9cc] hover:bg-[#202235]"}`}
+                >
+                  <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+                  <span className="truncate">{label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {showTemplates ? (
+            <TemplatePanel designs={catalog.designs} product="idcard" loadError={catalog.error} />
+          ) : (
+            <>
           <div className="border-b border-[#26283b] p-3">
             <div className="flex items-center justify-between">
               <h2 className="flex items-center gap-2 text-sm font-bold">
@@ -1197,6 +1227,8 @@ export default function IdCardEditor({ onBack, school }: { onBack: () => void; s
               </li>
             ))}
           </ul>
+            </>
+          )}
         </aside>
 
         <div className="relative min-h-[34vh] overflow-hidden bg-[radial-gradient(ellipse_at_50%_42%,#24253b_0%,#11131f_55%,#080912_100%)] md:min-h-0">
