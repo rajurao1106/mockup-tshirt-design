@@ -4,7 +4,7 @@ import { useTemplate } from "@/lib/templateBus";
 import { TemplatePanel, templatesFor, useCatalog } from "./TemplatePicker";
 
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import { ArrowLeft, Download, ImagePlus, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, Download, Flag as FlagIcon, ImagePlus, LayoutGrid, Palette, Paintbrush, Rotate3d, RotateCcw, Trash2 } from "lucide-react";
 import { jsPDF } from "jspdf";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -620,6 +620,8 @@ function loadImage(file: File): Promise<HTMLImageElement> {
   });
 }
 
+type PanelTab = "templates" | "flag" | "design" | "colors" | "logo";
+
 export default function FlexEditor({ onBack, initialShape }: { onBack: () => void; initialShape?: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<Api | null>(null);
@@ -634,6 +636,9 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
   const [hasLogo, setHasLogo] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // mobile: neeche ka panel tabs mein bata hua hai (desktop par sab sections ek saath)
+  const [tab, setTab] = useState<PanelTab>("flag");
+  const [panelOpen, setPanelOpen] = useState(true);
 
   const shape = shapeOf(st.shapeId);
   const top = shape.pocketPos === "top";
@@ -717,69 +722,113 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
     setNotice(`Print PDF ban gayi (${w}×${h} inch, ${ppi} PPI).`);
   };
 
-  const fieldClass = "w-full rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2 text-sm text-[#f1f0fa] outline-none focus:border-[#8d4bff]";
-  const headerButton = "flex cursor-pointer items-center gap-2 rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2 text-xs font-semibold text-[#ececf7] hover:bg-[#24263a] sm:text-sm";
-  const heading = "mb-2 mt-5 text-[11px] font-semibold uppercase tracking-[.12em] text-[#9a9a90]";
+  const fieldClass = "w-full rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2.5 text-base text-[#f1f0fa] outline-none focus:border-[#8d4bff] md:py-2 md:text-sm";
+  const headerButton = "flex min-h-10 shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2 text-xs font-semibold text-[#ececf7] hover:bg-[#24263a] sm:text-sm";
+  const heading = "mb-2 mt-5 first:mt-0 md:first:mt-5 text-[11px] font-semibold uppercase tracking-[.12em] text-[#9a9a90]";
   const chip = (on: boolean) =>
-    `rounded-xl border px-3 py-2 text-xs font-semibold transition ${on ? "border-[#8d4bff] bg-[#661cff]/25 text-white" : "border-[#34364a] bg-[#171927] text-[#d8d9eb] hover:border-[#8d4bff]"}`;
+    `min-h-10 rounded-xl border px-3 py-2 text-xs font-semibold transition md:min-h-0 ${on ? "border-[#8d4bff] bg-[#661cff]/25 text-white" : "border-[#34364a] bg-[#171927] text-[#d8d9eb] hover:border-[#8d4bff]"}`;
 
   const Swatches = ({ value, onPick, label }: { value: string; onPick: (c: string) => void; label: string }) => (
     <div className="flex flex-wrap items-center gap-2" role="group" aria-label={label}>
       {COLORS.map((c) => (
         <button key={c} type="button" aria-label={`${label} ${c}`} aria-pressed={value === c} onClick={() => onPick(c)} style={{ background: c }}
-          className={`size-7 rounded-full border-2 ${value === c ? "border-white ring-2 ring-[#8d4bff]" : "border-[#34364a]"}`} />
+          className={`size-9 rounded-full border-2 md:size-7 ${value === c ? "border-white ring-2 ring-[#8d4bff]" : "border-[#34364a]"}`} />
       ))}
-      <input type="color" value={value} onChange={(e) => onPick(e.target.value)} aria-label={`${label} custom`} className="size-[34px] cursor-pointer rounded-[10px] border border-white/20 bg-transparent p-0" />
+      <input type="color" value={value} onChange={(e) => onPick(e.target.value)} aria-label={`${label} custom`} className="size-10 cursor-pointer rounded-[10px] md:size-[34px] border border-white/20 bg-transparent p-0" />
     </div>
   );
 
   const { w: dw, h: dh } = dimsFor(st);
 
+  // mobile par sirf active tab ka section dikhe, desktop (md+) par sab
+  const show = (t: PanelTab) => (tab === t ? "block" : "hidden md:block");
+  const tabs: { id: PanelTab; label: string; Icon: typeof LayoutGrid }[] = [
+    { id: "templates", label: `Templates (${templateCount})`, Icon: LayoutGrid },
+    { id: "flag", label: "Flag", Icon: FlagIcon },
+    { id: "design", label: "Design", Icon: Paintbrush },
+    { id: "colors", label: "Colors", Icon: Palette },
+    { id: "logo", label: "Logo & text", Icon: ImagePlus },
+  ];
+  const pickTab = (id: PanelTab) => { setTab(id); setPanelOpen(true); };
+  // keyboard khulne par focused field dikhta rahe
+  const keepFocusVisible = (e: React.FocusEvent<HTMLElement>) => {
+    const el = e.target as HTMLElement;
+    if (!/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) || (el as HTMLInputElement).type === "range") return;
+    if (window.matchMedia("(min-width: 768px)").matches) return;
+    window.setTimeout(() => el.scrollIntoView({ block: "center", behavior: "smooth" }), 300);
+  };
+
   return (
     <section className="fixed inset-0 z-[60] flex flex-col bg-[#090a14] text-[#f5f4ff]" aria-label="Flex flag editor">
-      <header className="flex h-[68px] shrink-0 items-center justify-between gap-2 border-b border-[#26283b] bg-[#0e101c]/95 px-3 sm:px-5">
-        <div className="flex items-center gap-3">
-          <button type="button" onClick={onBack} aria-label="Back to products" className="grid size-9 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#26283b] bg-[#0e101c]/95 px-2.5 sm:px-5 md:h-[68px]">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <button type="button" onClick={onBack} aria-label="Back to products" className="grid size-10 shrink-0 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]">
             <ArrowLeft aria-hidden="true" className="size-4" />
           </button>
-          <div>
-            <h1 className="text-sm font-bold sm:text-base">Flex Flag Editor</h1>
+          <div className="min-w-0">
+            <h1 className="truncate text-sm font-bold sm:text-base">Flex Flag Editor</h1>
             <p className="hidden text-[10px] text-[#9699af] sm:block">{shape.label} flag · {dw} × {dh} in · {top ? "Top sleeve" : "Pole pocket"} {st.pocket} in</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={downloadPdf} className={headerButton}>
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <button type="button" onClick={downloadPdf} aria-label="Download print PDF" className={`${headerButton} max-sm:px-2.5`}>
             <Download aria-hidden="true" className="size-4" />
             <span className="hidden sm:inline">Print PDF</span>
           </button>
-          <button type="button" onClick={downloadPng} className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#5e19ff] to-[#a51eff] px-3.5 py-2 text-xs font-semibold text-white hover:brightness-110 sm:text-sm">
+          <button type="button" onClick={downloadPng} aria-label="Download PNG" className="flex min-h-10 shrink-0 items-center gap-2 rounded-xl bg-gradient-to-r from-[#5e19ff] to-[#a51eff] px-3.5 py-2 text-xs font-semibold text-white hover:brightness-110 sm:text-sm">
             <Download aria-hidden="true" className="size-4" />
-            PNG
+            <span className="max-[380px]:hidden">PNG</span>
           </button>
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] md:grid-cols-[300px_minmax(0,1fr)_380px] md:grid-rows-1">
-        {/* desktop: Templates hamesha khula left panel */}
-        <aside aria-label="Flag templates" className="hidden min-h-0 flex-col border-r border-[#26283b] bg-[#0e101c] md:col-start-1 md:row-start-1 md:flex">
+      <div className="flex min-h-0 flex-1 flex-col md:grid md:grid-cols-[300px_minmax(0,1fr)_380px] md:grid-rows-1">
+        <div className="relative min-h-[28dvh] flex-1 overflow-hidden md:col-start-2 md:row-start-1 md:min-h-0 bg-[radial-gradient(ellipse_at_50%_42%,#24253b_0%,#11131f_55%,#080912_100%)]">
+          <div ref={hostRef} role="img" aria-label={`${shape.label} flag 3D view`} className="absolute inset-0" />
+          <p className="pointer-events-none absolute bottom-3 left-4 hidden text-[11px] text-[#9699af] md:block">Drag to rotate 360° · Scroll / pinch to zoom</p>
+          <p className="pointer-events-none absolute left-2.5 top-3 rounded-full bg-black/40 px-2.5 py-1 text-[10px] text-[#c9cbe0] backdrop-blur md:hidden">Drag = rotate · Pinch = zoom</p>
+          <div className="absolute right-2.5 top-2.5 flex gap-2 md:hidden">
+            <button type="button" onClick={resetAll} aria-label="Reset everything" className="grid size-10 place-items-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur active:scale-95">
+              <RotateCcw aria-hidden="true" className="size-4" />
+            </button>
+            <button type="button" onClick={() => setSpin((v) => !v)} aria-label="360 degree auto spin" aria-pressed={spin} className={`grid size-10 place-items-center rounded-full border border-white/15 text-white backdrop-blur active:scale-95 ${spin ? "bg-[#661cff]" : "bg-black/45"}`}>
+              <Rotate3d aria-hidden="true" className="size-4" />
+            </button>
+          </div>
+          <div role="group" aria-label="View" className="absolute inset-x-2.5 bottom-2.5 flex gap-1 rounded-2xl border border-white/10 bg-black/45 p-1 backdrop-blur md:hidden">
+            {VIEWS.map((v) => (
+              <button key={v.id} type="button" aria-pressed={st.view === v.id} onClick={() => update("view", v.id)} className={`min-h-10 flex-1 rounded-xl px-1 text-xs font-semibold ${st.view === v.id ? "bg-[#661cff] text-white" : "text-[#d8d9eb]"}`}>{v.label}</button>
+            ))}
+          </div>
+        </div>
+
+        {/* mobile: tab bar + bottom panel. md+: "contents" ban jata hai, 3 columns pehle jaise */}
+        <div className="flex shrink-0 flex-col border-t border-[#26283b] bg-[#0e101c] pb-[env(safe-area-inset-bottom)] md:contents">
+          <div className="flex shrink-0 items-center md:hidden">
+            <nav aria-label="Editor sections" role="tablist" className="flex min-w-0 flex-1 gap-1 overflow-x-auto px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {tabs.map(({ id, label, Icon }) => (
+                <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => pickTab(id)}
+                  className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition ${tab === id && panelOpen ? "bg-[#661cff] text-white" : "bg-[#171927] text-[#b8b9cc]"}`}>
+                  <Icon aria-hidden="true" className="size-4" />
+                  {label}
+                </button>
+              ))}
+            </nav>
+            <button type="button" onClick={() => setPanelOpen((v) => !v)} aria-label={panelOpen ? "Panel chhupao, 3D bada dekho" : "Panel kholo"} aria-expanded={panelOpen} className="mr-2 grid size-10 shrink-0 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7]">
+              {panelOpen ? <ChevronDown aria-hidden="true" className="size-5" /> : <ChevronUp aria-hidden="true" className="size-5" />}
+            </button>
+          </div>
+
+        {/* Templates: desktop par hamesha khula left panel, mobile par Templates tab */}
+        <aside aria-label="Flag templates" className={`${panelOpen && tab === "templates" ? "flex" : "hidden"} h-[42dvh] min-h-0 flex-col border-t border-[#26283b] bg-[#0e101c] md:col-start-1 md:row-start-1 md:flex md:h-auto md:border-r md:border-t-0`}>
           <h2 className="px-3 pt-3 text-sm font-bold">Templates ({templateCount})</h2>
           <TemplatePanel designs={catalog.designs} product={templateProduct} loadError={catalog.error} />
         </aside>
 
-        <div className="relative min-h-[40vh] overflow-hidden md:col-start-2 md:row-start-1 bg-[radial-gradient(ellipse_at_50%_42%,#24253b_0%,#11131f_55%,#080912_100%)]">
-          <div ref={hostRef} role="img" aria-label={`${shape.label} flag 3D view`} className="absolute inset-0" />
-          <p className="pointer-events-none absolute bottom-3 left-4 text-[11px] text-[#9699af]">Drag to rotate 360° · Scroll / pinch to zoom</p>
-        </div>
-
-        <aside className="max-h-[46vh] min-h-0 overflow-y-auto border-t border-[#26283b] bg-[#10121f] p-4 md:col-start-3 md:row-start-1 md:max-h-none md:border-l md:border-t-0 md:p-5">
-          {/* mobile: left panel nahi hai, isliye Templates yahin collapsible */}
-          <details className="mb-4 rounded-xl border border-[#34364a] bg-[#171927] md:hidden">
-            <summary className="flex min-h-11 cursor-pointer items-center justify-between px-3 text-sm font-semibold">Templates ({templateCount})</summary>
-            <div className="max-h-[40vh] overflow-y-auto border-t border-[#26283b]">
-              <TemplatePanel flow designs={catalog.designs} product={templateProduct} loadError={catalog.error} />
-            </div>
-          </details>
-          <div className="flex items-center justify-between">
+        <aside onFocus={keepFocusVisible} className={`${panelOpen && tab !== "templates" ? "block" : "hidden"} h-[42dvh] min-h-0 overflow-y-auto overscroll-contain border-t border-[#26283b] bg-[#10121f] p-4 md:col-start-3 md:row-start-1 md:block md:h-auto md:border-l md:border-t-0 md:p-5`}>
+          {notice && <p role="status" className="mb-4 rounded-xl border border-emerald-900/70 bg-emerald-950/50 p-3 text-xs text-emerald-200">{notice}</p>}
+          {error && <p role="alert" className="mb-4 rounded-xl border border-red-900/70 bg-red-950/50 p-3 text-xs text-red-200">{error}</p>}
+          <div className="hidden items-center justify-between md:flex">
             <div>
               <h2 className="text-sm font-bold">Flag settings</h2>
               <p className="mt-1 text-[11px] text-[#9699af]">Changes live preview mein dikhte hain.</p>
@@ -789,6 +838,7 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
             </button>
           </div>
 
+          <div className={show("flag")}>
           <h3 className={heading}>Flag type</h3>
           <div className="grid grid-cols-3 gap-1.5">
             {FLAG_SHAPES.map((x) => (
@@ -800,6 +850,8 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
             ))}
           </div>
 
+          </div>
+          <div className="hidden md:block">
           <h3 className={heading}>View</h3>
           <div className="flex gap-2">
             {VIEWS.map((v) => (
@@ -808,6 +860,8 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
           </div>
           <button type="button" aria-pressed={spin} onClick={() => setSpin((v) => !v)} className={`${chip(spin)} mt-2 w-full`}>360° auto spin: {spin ? "on" : "off"}</button>
 
+          </div>
+          <div className={show("flag")}>
           <h3 className={heading}>Size</h3>
           <div className="flex flex-wrap gap-2">
             {shape.sizes.map((x) => (
@@ -859,6 +913,8 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
             ))}
           </div>
 
+          </div>
+          <div className={show("design")}>
           <h3 className={heading}>Design</h3>
           <div className="grid grid-cols-3 gap-2">
             {DESIGNS.map((d) => (
@@ -866,6 +922,8 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
             ))}
           </div>
 
+          </div>
+          <div className={show("colors")}>
           <h3 className={heading}>Colours</h3>
           <p className="mb-1.5 text-[11px] text-[#aeb0c4]">Background</p>
           <Swatches value={st.bg} onPick={(c) => update("bg", c)} label="Background colour" />
@@ -874,6 +932,8 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
           <p className="mb-1.5 mt-3 text-[11px] text-[#aeb0c4]">{top ? "Top sleeve" : "Pole pocket"}</p>
           <Swatches value={st.pc} onPick={(c) => update("pc", c)} label="Pocket colour" />
 
+          </div>
+          <div className={show("design")}>
           <h3 className={heading}>Background style</h3>
           <div className="grid grid-cols-4 gap-2">
             {BG_STYLES.map((b) => (
@@ -889,21 +949,23 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
             <div className="mt-3">
               <label className="block text-[11px] font-medium text-[#aeb0c4]">
                 Design zoom
-                <input type="range" min={30} max={400} value={Math.round(st.bgZoom * 100)} onChange={(e) => update("bgZoom", Number(e.target.value) / 100)} className="mt-1 w-full accent-[#8d4bff]" />
+                <input type="range" min={30} max={400} value={Math.round(st.bgZoom * 100)} onChange={(e) => update("bgZoom", Number(e.target.value) / 100)} className="mt-1 h-8 w-full accent-[#8d4bff] md:h-auto" />
               </label>
               <label className="mt-2 block text-[11px] font-medium text-[#aeb0c4]">
                 Design left / right
-                <input type="range" min={-50} max={50} value={Math.round(st.bgX * 100)} onChange={(e) => update("bgX", Number(e.target.value) / 100)} className="mt-1 w-full accent-[#8d4bff]" />
+                <input type="range" min={-50} max={50} value={Math.round(st.bgX * 100)} onChange={(e) => update("bgX", Number(e.target.value) / 100)} className="mt-1 h-8 w-full accent-[#8d4bff] md:h-auto" />
               </label>
               <label className="mt-2 block text-[11px] font-medium text-[#aeb0c4]">
                 Design up / down
-                <input type="range" min={-50} max={50} value={Math.round(st.bgY * 100)} onChange={(e) => update("bgY", Number(e.target.value) / 100)} className="mt-1 w-full accent-[#8d4bff]" />
+                <input type="range" min={-50} max={50} value={Math.round(st.bgY * 100)} onChange={(e) => update("bgY", Number(e.target.value) / 100)} className="mt-1 h-8 w-full accent-[#8d4bff] md:h-auto" />
               </label>
               <button type="button" onClick={() => setSt((p) => ({ ...p, bgZoom: 1, bgX: 0, bgY: 0 }))} className={`${chip(false)} mt-2`}>Reset position</button>
               <p className="mt-2 text-[10px] leading-relaxed text-[#9699af]">Sliders se design flag par move/zoom karein. Koi bhi Background style chunne par image hat jati hai.</p>
             </div>
           )}
 
+          </div>
+          <div className={show("logo")}>
           <h3 className={heading}>Logo &amp; text</h3>
           <div className="flex gap-2">
             <label className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#34364a] bg-[#171927] px-3 py-3 text-[11px] font-semibold text-[#d8d9eb] transition hover:border-[#8d4bff]">
@@ -912,18 +974,18 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
               <input type="file" accept="image/*" className="sr-only" onChange={(e) => void chooseLogo(e)} />
             </label>
             {hasLogo && (
-              <button type="button" onClick={removeLogo} aria-label="Remove logo" className="grid size-[46px] place-items-center rounded-xl border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]">
+              <button type="button" onClick={removeLogo} aria-label="Remove logo" className="grid size-12 place-items-center rounded-xl border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]">
                 <Trash2 aria-hidden="true" className="size-4" />
               </button>
             )}
           </div>
           <label className="mt-3 block text-[11px] font-medium text-[#aeb0c4]">
             Logo size
-            <input type="range" min={20} max={80} value={st.logoPct} onChange={(e) => update("logoPct", Number(e.target.value))} className="mt-1 w-full accent-[#8d4bff]" />
+            <input type="range" min={20} max={80} value={st.logoPct} onChange={(e) => update("logoPct", Number(e.target.value))} className="mt-1 h-8 w-full accent-[#8d4bff] md:h-auto" />
           </label>
           <label className="mt-3 block text-[11px] font-medium text-[#aeb0c4]">
             Logo position (up / down)
-            <input type="range" min={15} max={90} value={st.logoY} onChange={(e) => update("logoY", Number(e.target.value))} className="mt-1 w-full accent-[#8d4bff]" />
+            <input type="range" min={15} max={90} value={st.logoY} onChange={(e) => update("logoY", Number(e.target.value))} className="mt-1 h-8 w-full accent-[#8d4bff] md:h-auto" />
           </label>
           <label className="mt-3 block text-[11px] font-medium text-[#aeb0c4]">
             Event text (optional)
@@ -935,16 +997,18 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
             ))}
           </div>
 
+          </div>
+          <div className={show("flag")}>
           <h3 className={heading}>Preview</h3>
           <label className="block text-[11px] font-medium text-[#aeb0c4]">
             Wind
-            <input type="range" min={0} max={100} value={wind} onChange={(e) => setWind(Number(e.target.value))} className="mt-1 w-full accent-[#8d4bff]" />
+            <input type="range" min={0} max={100} value={wind} onChange={(e) => setWind(Number(e.target.value))} className="mt-1 h-8 w-full accent-[#8d4bff] md:h-auto" />
           </label>
           <button type="button" aria-pressed={wave} onClick={() => setWave((v) => !v)} className={`${chip(wave)} mt-2`}>Waving: {wave ? "on" : "off"}</button>
+          </div>
 
-          {notice && <p role="status" className="mt-4 rounded-xl border border-emerald-900/70 bg-emerald-950/50 p-3 text-xs text-emerald-200">{notice}</p>}
-          {error && <p role="alert" className="mt-4 rounded-xl border border-red-900/70 bg-red-950/50 p-3 text-xs text-red-200">{error}</p>}
         </aside>
+        </div>
       </div>
     </section>
   );
