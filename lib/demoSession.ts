@@ -1,11 +1,11 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-// 2 ghante ka demo session. Cookie signed hoti hai, aur mobile number server par "used" mark hota hai,
+// 2 din ka demo session. Cookie signed hoti hai, aur mobile number server par "used" mark hota hai,
 // taaki cookie delete karke ya dobara naam daal kar demo baar baar na chalaya ja sake.
 export const DEMO_COOKIE = "mockup_demo";
-export const DEMO_DURATION_MS = 2 * 60 * 60 * 1000;
+export const DEMO_DURATION_MS = 2 * 24 * 60 * 60 * 1000;
 export const DEMO_COOKIE_MAX_AGE = 60 * 60 * 24 * 365; // expiry ke baad bhi cookie rakhte hain, taaki "already used" pata chale
 
 export type DemoLead = { name: string; mobile: string; startedAt: number; expiresAt: number };
@@ -100,6 +100,12 @@ async function writeLocal(leads: Record<string, DemoLead>) {
   } catch {
     if (process.env.VERCEL) console.warn("Demo leads are only kept in memory. Set UPSTASH_REDIS_REST_URL/TOKEN so used numbers persist.");
   }
+}
+
+// Sirf local testing: saved numbers (file + memory dono) saaf
+export async function resetLocalDemoLeads() {
+  memory.clear();
+  await rm(LOCAL_FILE, { force: true });
 }
 
 // Naya mobile ho to lead bana deta hai (created: true); purana ho to pehle wali lead wapas deta hai.

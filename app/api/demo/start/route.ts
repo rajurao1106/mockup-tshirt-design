@@ -47,6 +47,7 @@ async function handle(request: NextRequest) {
   if (!name) return NextResponse.json({ error: "Please enter your name (2–60 letters)." }, { status: 400 });
   if (!mobile) return NextResponse.json({ error: "Please enter a valid 10-digit mobile number." }, { status: 400 });
 
+  // is device par pehle se demo cookie hai
   const existing = readDemoCookie(request.cookies.get(DEMO_COOKIE)?.value);
   if (existing.status === "expired") {
     return NextResponse.json({ error: "The free demo has already been used on this device.", code: "used" }, { status: 403 });
@@ -57,5 +58,6 @@ async function handle(request: NextRequest) {
   if (!created && lead.expiresAt <= Date.now()) {
     return NextResponse.json({ error: "The free demo has already been used with this mobile number.", code: "used" }, { status: 403 });
   }
+  // naya ho ya 2 din ke andar wapas aaya ho: original expiry hi rehti hai
   return sessionResponse(lead, createDemoCookie(lead));
 }

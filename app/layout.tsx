@@ -6,7 +6,7 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
 export const metadata: Metadata = {
   title: "SolvItUp — 3D Mockups for T-Shirts, ID Cards, Lanyards & Flags",
-  description: "See your design on the product before you print it. Try the free 2-hour live mockup demo.",
+  description: "See your design on the product before you print it. Try the free 2-day live mockup demo.",
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };

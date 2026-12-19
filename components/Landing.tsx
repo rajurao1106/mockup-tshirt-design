@@ -9,17 +9,51 @@ type Kind = Item["kind"];
 type SessionState = { status: "loading" | "none" | "active" | "expired"; name?: string; expiresAt?: number };
 
 /* ------------------------------------------------------------ demo session */
-// Demo ke dauraan user ka sara data (IndexedDB + favourites) sirf usi ke browser mein rehta hai.
-// Session khatam hone par saved designs hata diye jaate hain; upload-limit counter jaan-boojhkar nahi hataya jaata.
-function wipeLocalDemoData() {
-  try { indexedDB.deleteDatabase("mockup-design-saves"); } catch {}
-  try { localStorage.removeItem("favourites"); } catch {}
+// Demo khatam hone ke baad user mojooda products aur data dekhta rahta hai (view-only).
+// Kuch naya add karne ki koshish par ("Your free demo has ended") message aata hai:
+// file upload / drop / paste, aur server wale features (AI try-on, link banana) jo 401 dete hain.
+function useBlockAdds(enabled: boolean, onBlocked: () => void) {
+  useEffect(() => {
+    if (!enabled) return;
+    const isFileTarget = (target: EventTarget | null) => {
+      const el = target instanceof Element ? target : null;
+      if (!el) return false;
+      return Boolean(el.closest('input[type="file"]') || el.closest("label")?.querySelector('input[type="file"]'));
+    };
+    const block = (e: Event) => { e.preventDefault(); e.stopPropagation(); onBlocked(); };
+    const onClick = (e: MouseEvent) => { if (isFileTarget(e.target)) block(e); };
+    const onDrop = (e: DragEvent) => { if (e.dataTransfer?.files?.length) block(e); };
+    const onDragOver = (e: DragEvent) => { if (e.dataTransfer?.types?.includes("Files")) e.preventDefault(); };
+    const onPaste = (e: ClipboardEvent) => { if (e.clipboardData?.files?.length) block(e); };
+    document.addEventListener("click", onClick, true);
+    document.addEventListener("drop", onDrop, true);
+    document.addEventListener("dragover", onDragOver, true);
+    document.addEventListener("paste", onPaste, true);
+
+    const originalFetch = window.fetch;
+    window.fetch = async (...args: Parameters<typeof fetch>) => {
+      const response = await originalFetch(...args);
+      const input = args[0];
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (response.status === 401 && /\/api\/(tryon|idcard\/orders)/.test(url)) onBlocked();
+      return response;
+    };
+    return () => {
+      document.removeEventListener("click", onClick, true);
+      document.removeEventListener("drop", onDrop, true);
+      document.removeEventListener("dragover", onDragOver, true);
+      document.removeEventListener("paste", onPaste, true);
+      window.fetch = originalFetch;
+    };
+  }, [enabled, onBlocked]);
 }
 
 function formatLeft(ms: number) {
   const total = Math.max(0, Math.ceil(ms / 1000));
-  const h = Math.floor(total / 3600);
+  const d = Math.floor(total / 86400);
+  const h = Math.floor((total % 86400) / 3600);
   const m = Math.floor((total % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h ${String(m).padStart(2, "0")}m`;
   const s = total % 60;
   return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
@@ -52,7 +86,6 @@ export default function Landing() {
       .then((r) => r.json())
       .then((d: { status: SessionState["status"]; name?: string; remainingMs?: number }) => {
         if (cancelled) return;
-        if (d.status === "expired") wipeLocalDemoData();
         setSession({ status: d.status, name: d.name, expiresAt: d.status === "active" && typeof d.remainingMs === "number" ? Date.now() + d.remainingMs : undefined });
       })
       .catch(() => !cancelled && setSession({ status: "none" }));
@@ -62,17 +95,14 @@ export default function Landing() {
   const active = session.status === "active" && session.expiresAt !== undefined;
   const expiresAt = session.expiresAt;
 
-  // countdown; zero hote hi session band, data saaf, wapas landing page
+  // countdown; zero hote hi view-only mode (koi popup nahi, data wahi rehta hai)
   useEffect(() => {
     if (!active) return;
     const tick = () => {
       const t = Date.now();
       setNow(t);
       if (expiresAt !== undefined && t >= expiresAt) {
-        wipeLocalDemoData();
         setSession((s) => ({ ...s, status: "expired", expiresAt: undefined }));
-        setInApp(false);
-        setModal("used");
       }
     };
     tick();
@@ -82,8 +112,7 @@ export default function Landing() {
 
   const tryDemo = useCallback(() => {
     setMenu(false);
-    if (session.status === "active") setInApp(true);
-    else if (session.status === "expired") setModal("used");
+    if (session.status === "active" || session.status === "expired") setInApp(true);
     else setModal("form");
   }, [session.status]);
 
@@ -92,27 +121,32 @@ export default function Landing() {
     setModal(null);
     setInApp(true);
   };
-  const onUsed = () => { setSession({ status: "expired" }); setModal("used"); };
+  // number pehle use ho chuka: seedha view-only demo, message tab aayega jab kuch add karne jaayein
+  const onUsed = () => { setSession({ status: "expired" }); setModal(null); setInApp(true); };
   const closeModal = useCallback(() => setModal(null), []);
+  const viewOnly = session.status === "expired";
+  const showEnded = useCallback(() => setModal("used"), []);
+  useBlockAdds(inApp && viewOnly, showEnded);
 
   const left = active && expiresAt !== undefined && now ? expiresAt - now : 0;
 
   /* ------------------------------ demo workspace: mockup products page ---- */
-  if (inApp && active) {
+  if (inApp && (active || viewOnly)) {
     const low = left < 5 * 60 * 1000;
     return (
       <>
         <HomePage />
-        <div className={`fixed bottom-3 right-3 z-50 flex items-center gap-2 rounded-full py-1.5 pl-3 pr-1.5 text-xs font-semibold text-white shadow-lg ${low ? "bg-[#ff7a00]" : "bg-[#0b1f4d]"}`}>
+        <div className={`fixed bottom-3 right-3 z-50 flex items-center gap-2 rounded-full py-1.5 pl-3 pr-1.5 text-xs font-semibold text-white shadow-lg ${low || viewOnly ? "bg-[#ff7a00]" : "bg-[#0b1f4d]"}`}>
           <Clock className="size-3.5" aria-hidden="true" />
-          <span aria-live="off" className="tabular-nums">Demo · {formatLeft(left)} left</span>
+          <span aria-live="off" className="tabular-nums">{viewOnly ? "Demo ended · view only" : `Demo · ${formatLeft(left)} left`}</span>
           <button type="button" onClick={() => setInApp(false)} className="rounded-full bg-white/20 px-3 py-1 hover:bg-white/30">Website</button>
         </div>
+        {modal && <DemoModal mode={modal} onClose={closeModal} onStarted={onStarted} onUsed={onUsed} />}
       </>
     );
   }
 
-  const demoLabel = active ? "Open Demo" : "Try Demo";
+  const demoLabel = active ? "Open Demo" : viewOnly ? "View Demo" : "Try Demo";
 
   return (
     <div className="min-h-screen bg-[#f8faff] font-sans text-[#0b1f4d]">
@@ -140,7 +174,7 @@ export default function Landing() {
       </header>
 
       <main id="top">
-        <Hero onTry={tryDemo} active={active} />
+        <Hero onTry={tryDemo} active={active} viewOnly={viewOnly} />
         <About />
         <Products onTry={tryDemo} />
         <Contact />
@@ -153,7 +187,7 @@ export default function Landing() {
 }
 
 /* -------------------------------------------------------------------- hero */
-function Hero({ onTry, active }: { onTry: () => void; active: boolean }) {
+function Hero({ onTry, active, viewOnly }: { onTry: () => void; active: boolean; viewOnly: boolean }) {
   const tiles = useMemo(() => {
     const pick = (f: (i: Item) => boolean) => ITEMS.find(f);
     return [pick((i) => i.key === "tshirt-round-neck") ?? pick((i) => i.kind === "tshirt"), pick((i) => i.kind === "idcard"), pick((i) => i.kind === "lanyard"), pick((i) => i.kind === "flex")]
@@ -165,7 +199,7 @@ function Hero({ onTry, active }: { onTry: () => void; active: boolean }) {
       <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 py-14 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:py-24">
         <div>
           <span className="inline-flex items-center gap-2 rounded-full border border-[#cfdcfb] bg-white px-4 py-1.5 text-sm font-semibold text-[#0a63e0]">
-            <span className="size-2 rounded-full bg-[#16a34a]" /> Free 2-hour live demo
+            <span className="size-2 rounded-full bg-[#16a34a]" /> Free 2-day live demo
           </span>
           <h1 className="mt-5 text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">
             See your design on the product <span className="text-[#0a63e0]">before you print it.</span>
@@ -175,7 +209,7 @@ function Hero({ onTry, active }: { onTry: () => void; active: boolean }) {
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <button type="button" onClick={onTry} className="inline-flex h-14 items-center gap-2 rounded-full bg-[#0a63e0] px-7 py-3.5 font-semibold text-white shadow-[0_10px_28px_rgba(10,99,224,0.38)] transition hover:bg-[#0852bd]">
-              {active ? "Open Demo" : "Try Free Demo"} <ArrowRight className="size-5" aria-hidden="true" />
+              {active ? "Open Demo" : viewOnly ? "View Demo" : "Try Free Demo"} <ArrowRight className="size-5" aria-hidden="true" />
             </button>
             <a href="#products" className="inline-flex items-center rounded-full border border-[#cfdcfb] bg-white px-7 py-3.5 font-semibold text-[#0b1f4d] transition hover:border-[#0a63e0]">Explore products</a>
           </div>
@@ -205,7 +239,7 @@ function About() {
     { Icon: Layers, title: "Your artwork, your way", text: "Upload logos or images, drag, resize and position them — or start from ready-made templates." },
     { Icon: Lock, title: "Private to your device", text: "Whatever you add in the demo is saved only in your own browser. Nobody else ever sees it." },
   ];
-  const steps = ["Click Try Demo and enter your name and mobile number", "Your 2-hour demo session starts instantly", "Use every mockup product and add your own images"];
+  const steps = ["Click Try Demo and enter your name and mobile number", "Your 2-day demo session starts instantly", "Use every mockup product and add your own images"];
 
   return (
     <section id="about" className="scroll-mt-16 bg-white py-16 lg:py-24">

@@ -4,7 +4,9 @@ import { useTemplate } from "@/lib/templateBus";
 
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import * as THREE from "three";
-import { ArrowLeft, Download, FileSpreadsheet, ImagePlus, RotateCcw, Search, Trash2, Upload, Users, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowLeft, ClipboardList, Copy, Download, FileSpreadsheet, ImagePlus, Loader2, Lock, MessageCircle, RotateCcw, Save, Search, Send, Trash2, Upload, Users, ZoomIn, ZoomOut } from "lucide-react";
+import { DEFAULT_LAYOUT, LAYOUT_LIMITS, STATUS_LABEL, type LogoLayout, type OrderStatus, type PublicOrder, type StoredStudent } from "@/lib/idcardTypes";
+import { backgroundForUpload, createOrder, logoForUpload, photoForUpload, schoolApi } from "@/lib/idcardClient";
 import * as XLSX from "xlsx"; // npm install xlsx
 import JSZip from "jszip"; // npm install jszip
 import { jsPDF } from "jspdf"; // npm install jspdf
@@ -51,10 +53,15 @@ const CARD_HEIGHT = Math.round((CARD_WIDTH * CARD_MM_HEIGHT) / CARD_MM_WIDTH); /
 
 type SharedKey = "school" | "place" | "session";
 type StudentKey = Exclude<keyof CardDetails, SharedKey>;
-type Student = Record<StudentKey, string> & { id: string; photoKey: string; photo: string | null; sigKey: string };
+type Student = Record<StudentKey, string> & { id: string; photoKey: string; photo: string | null; sigKey: string; saved?: boolean };
 type Shared = Record<SharedKey, string>;
 
 const sharedKeys: SharedKey[] = ["school", "place", "session"];
+
+// School ke form mein fields khaali shuru hoti hain (placeholder dikhta hai), taaki "Father name" jaisa text save/print na ho
+const blankSchoolStudent = (): Student => ({
+  id: "", name: "", className: "", father: "", mother: "", dob: "", mobile: "", address: "", photoKey: "", photo: null, sigKey: "",
+});
 
 const blankStudent = (): Student => ({
   id: "",
@@ -139,6 +146,14 @@ function resolveSignature(student: Student, files: Record<string, string>) {
   return files[lower] ?? files[lower.replace(/\.[^.]+$/, "")] ?? null;
 }
 
+const TEMPLATE_KEY = "idcard-saved-template-v1";
+const newId = () => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+const toLocalStudent = (s: StoredStudent): Student => ({
+  id: s.id, name: s.name, className: s.className, father: s.father, mother: s.mother, dob: s.dob, mobile: s.mobile,
+  address: s.address, photoKey: "", photo: s.photoUrl, sigKey: "", saved: true,
+});
+const messageOf = (reason: unknown, fallback: string) => (reason instanceof Error ? reason.message : fallback);
+
 const toDetails = (shared: Shared, student: Student): CardDetails => ({
   ...shared,
   name: student.name,
@@ -150,7 +165,7 @@ const toDetails = (shared: Shared, student: Student): CardDetails => ({
   address: student.address,
 });
 
-function loadImage(source: string): Promise<HTMLImageElement> {
+export function loadImage(source: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
     if (/^https?:/i.test(source)) image.crossOrigin = "anonymous";
@@ -200,7 +215,8 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, 
   return size;
 }
 
-function drawCard(ctx: CanvasRenderingContext2D, details: CardDetails, loadedImages: Partial<Record<keyof CardImages, HTMLImageElement>>, forPrint = false) {
+export function drawCard(ctx: CanvasRenderingContext2D, details: CardDetails, loadedImages: Partial<Record<keyof CardImages, HTMLImageElement>>, forPrint = false, layout: LogoLayout = DEFAULT_LAYOUT) {
+  const { x: lx, y: ly, r: lr } = layout;
   const { school, place, session, name, className, father, mother, dob, mobile, address } = details;
   ctx.clearRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
   ctx.save();
@@ -247,27 +263,27 @@ function drawCard(ctx: CanvasRenderingContext2D, details: CardDetails, loadedIma
   ctx.shadowBlur = 14;
   ctx.fillStyle = "#fff";
   ctx.beginPath();
-  ctx.arc(190, 172, 90, 0, Math.PI * 2);
+  ctx.arc(lx, ly, lr + 12, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
   ctx.save();
   ctx.beginPath();
-  ctx.arc(190, 172, 78, 0, Math.PI * 2);
+  ctx.arc(lx, ly, lr, 0, Math.PI * 2);
   ctx.clip();
   if (loadedImages.logo) {
-    drawCover(ctx, loadedImages.logo, 112, 94, 156, 156);
+    drawCover(ctx, loadedImages.logo, lx - lr, ly - lr, lr * 2, lr * 2);
   } else {
     ctx.fillStyle = "#f0eaff";
-    ctx.fillRect(112, 94, 156, 156);
+    ctx.fillRect(lx - lr, ly - lr, lr * 2, lr * 2);
     ctx.fillStyle = "#7134ed";
-    ctx.font = "800 42px Arial, sans-serif";
-    ctx.fillText("LOGO", 190, 184);
+    ctx.font = `800 ${Math.round(lr * 0.54)}px Arial, sans-serif`;
+    ctx.fillText("LOGO", lx, ly + Math.round(lr * 0.15));
   }
   ctx.restore();
   ctx.strokeStyle = "#7134ed";
   ctx.lineWidth = 9;
   ctx.beginPath();
-  ctx.arc(190, 172, 78, 0, Math.PI * 2);
+  ctx.arc(lx, ly, lr, 0, Math.PI * 2);
   ctx.stroke();
 
   ctx.fillStyle = "#5e19ff";
@@ -379,29 +395,50 @@ function readImage(file: File): Promise<string> {
   });
 }
 
-export default function IdCardEditor({ onBack }: { onBack: () => void }) {
+export type SchoolMode = { token: string; initial: PublicOrder };
+
+export default function IdCardEditor({ onBack, school }: { onBack: () => void; school?: SchoolMode }) {
+  const initialOrder = school?.initial;
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textureRef = useRef<THREE.CanvasTexture | null>(null);
   const zoomApiRef = useRef<{ zoomIn: () => void; zoomOut: () => void; reset: () => void } | null>(null);
 
-  const [shared, setShared] = useState<Shared>({ school: initialDetails.school, place: initialDetails.place, session: initialDetails.session });
-  const [draft, setDraft] = useState<Student>(blankStudent);
-  const [students, setStudents] = useState<Student[]>([]);
+  const [shared, setShared] = useState<Shared>(initialOrder ? { school: initialOrder.common.school === initialDetails.school ? "" : initialOrder.common.school, place: initialOrder.common.place === initialDetails.place ? "" : initialOrder.common.place, session: initialOrder.common.session } : { school: initialDetails.school, place: initialDetails.place, session: initialDetails.session });
+  const [draft, setDraft] = useState<Student>(school ? blankSchoolStudent : blankStudent);
+  const [students, setStudents] = useState<Student[]>(() => (initialOrder ? initialOrder.students.map(toLocalStudent) : []));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [common, setCommon] = useState<{ logo: string | null; signature: string | null }>({ logo: null, signature: null });
+  const [common, setCommon] = useState<{ logo: string | null; signature: string | null }>({
+    logo: initialOrder ? initialOrder.common.logoUrl ?? initialOrder.template.logoUrl : null,
+    signature: initialOrder ? initialOrder.common.signatureUrl ?? initialOrder.template.signatureUrl : null,
+  });
   const [photoFiles, setPhotoFiles] = useState<Record<string, string>>({});
   const [sigFiles, setSigFiles] = useState<Record<string, string>>({});
   const [loadedImages, setLoadedImages] = useState<Partial<Record<keyof CardImages, HTMLImageElement>>>({});
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [layout, setLayout] = useState<LogoLayout>(initialOrder?.template.layout ?? DEFAULT_LAYOUT);
+  const [status, setStatus] = useState<OrderStatus>(initialOrder?.status ?? "awaiting");
+  const [saving, setSaving] = useState(false);
+  const [sendOpen, setSendOpen] = useState(false);
+  const [hasSavedTemplate, setHasSavedTemplate] = useState(() => {
+    try { return Boolean(localStorage.getItem(TEMPLATE_KEY)); } catch { return false; }
+  });
+  const locked = Boolean(school) && status !== "awaiting";
 
   const current = students.find((student) => student.id === selectedId) ?? draft;
   const photoSrc = useMemo(() => resolvePhoto(current, photoFiles), [current, photoFiles]);
-  const details = useMemo(() => toDetails(shared, current), [shared, current]);
-  const [background, setBackground] = useState<string | null>(null);
+  const raw = useMemo(() => toDetails(shared, current), [shared, current]);
+  // school ke naye (khaali) form mein preview ke liye placeholder dikhate hain; save/print mein nahi jaate
+  const details = useMemo(() => {
+    if (!school || selectedId) return raw;
+    const out = { ...raw };
+    (["school", "place", "name", "className", "father", "mother", "dob", "mobile", "address"] as const).forEach((k) => { if (!out[k]) out[k] = initialDetails[k]; });
+    return out;
+  }, [raw, school, selectedId]);
+  const [background, setBackground] = useState<string | null>(initialOrder?.template.backgroundUrl ?? null);
   useTemplate((file) => {
     if (!file) setBackground(null);
     else void readImage(file).then(setBackground).catch(() => setError("Template add nahi ho saka."));
@@ -635,9 +672,9 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
       setError("Could not draw the ID card preview.");
       return;
     }
-    drawCard(context, details, loadedImages);
+    drawCard(context, details, loadedImages, false, layout);
     if (textureRef.current) textureRef.current.needsUpdate = true;
-  }, [details, images, loadedImages]);
+  }, [details, images, loadedImages, layout]);
 
   useEffect(() => {
     let active = true;
@@ -659,12 +696,20 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
     return () => { active = false; };
   }, [images]);
 
+  useEffect(() => {
+    if (!school) return;
+    const timer = window.setInterval(() => {
+      schoolApi(school.token).load().then((d) => setStatus(d.order.status)).catch(() => undefined);
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [school]);
+
   const updateDetail = (key: keyof CardDetails, value: string) => {
     if (key === "school" || key === "place" || key === "session") {
       setShared((currentShared) => ({ ...currentShared, [key]: value }));
       return;
     }
-    if (selectedId) setStudents((list) => list.map((student) => (student.id === selectedId ? { ...student, [key]: value } : student)));
+    if (selectedId) setStudents((list) => list.map((student) => (student.id === selectedId ? { ...student, [key]: value, saved: false } : student)));
     else setDraft((currentDraft) => ({ ...currentDraft, [key]: value }));
   };
 
@@ -678,8 +723,13 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
     }
     try {
       const source = await readImage(file);
-      if (key === "photo") {
-        if (selectedId) setStudents((list) => list.map((student) => (student.id === selectedId ? { ...student, photo: source } : student)));
+      if (school && key !== "photo") {
+        if (key === "background") return;
+        const { url } = await schoolApi(school.token).setImage(key, await logoForUpload(source));
+        setCommon((currentCommon) => ({ ...currentCommon, [key]: url }));
+        setNotice(key === "logo" ? "Logo save ho gaya." : "Signature save ho gaya.");
+      } else if (key === "photo") {
+        if (selectedId) setStudents((list) => list.map((student) => (student.id === selectedId ? { ...student, photo: source, saved: false } : student)));
         else setDraft((currentDraft) => ({ ...currentDraft, photo: source }));
       } else {
         setCommon((currentCommon) => ({ ...currentCommon, [key]: source }));
@@ -687,7 +737,7 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
       setError("");
     } catch (reason) {
       console.error("Could not load the selected ID card image.", reason);
-      setError(reason instanceof Error ? reason.message : "Could not load the selected image.");
+      setError(messageOf(reason, "Could not load the selected image."));
     }
   };
 
@@ -840,7 +890,7 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
           try { signature = await loadImage(ownSig); } catch { signature = commonSignature; }
         }
         if (!photo) missingPhotos += 1;
-        drawCard(context, toDetails(shared, student), { background: templateImage, photo, logo, signature }, true);
+        drawCard(context, toDetails(shared, student), { background: templateImage, photo, logo, signature }, true, layout);
         if (index > 0) pdf.addPage([CARD_MM_WIDTH, CARD_MM_HEIGHT], "portrait");
         pdf.addImage(canvas.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, CARD_MM_WIDTH, CARD_MM_HEIGHT);
         // let the screen update during large batches
@@ -856,9 +906,152 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
     }
   };
 
+  /* ---------------- printer: template save / send ---------------- */
+  const saveTemplate = async () => {
+    setBusy(true);
+    try {
+      const data = {
+        background: background ? await backgroundForUpload(background) : null,
+        logo: common.logo ? await logoForUpload(common.logo) : null,
+        signature: common.signature ? await logoForUpload(common.signature) : null,
+        layout, shared,
+      };
+      localStorage.setItem(TEMPLATE_KEY, JSON.stringify(data));
+      setHasSavedTemplate(true);
+      setError("");
+      setNotice("Template save ho gaya. Ab 'Send' dabakar school ke liye link banayein.");
+    } catch (reason) {
+      console.error("Could not save the template.", reason);
+      setNotice("");
+      setError("Template save nahi ho saka (browser storage full ho sakta hai).");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const loadSavedTemplate = () => {
+    try {
+      const data = JSON.parse(localStorage.getItem(TEMPLATE_KEY) ?? "null") as { background: string | null; logo: string | null; signature: string | null; layout: LogoLayout; shared: Shared } | null;
+      if (!data) return;
+      setBackground(data.background);
+      setCommon({ logo: data.logo, signature: data.signature });
+      setLayout(data.layout ?? DEFAULT_LAYOUT);
+      setShared(data.shared ?? shared);
+      setError("");
+      setNotice("Saved template load ho gaya.");
+    } catch {
+      setError("Saved template read nahi ho paya.");
+    }
+  };
+
+  const buildOrderPayload = async (label: string) => ({
+    label,
+    background: background ? await backgroundForUpload(background) : null,
+    logo: common.logo ? await logoForUpload(common.logo) : null,
+    signature: common.signature ? await logoForUpload(common.signature) : null,
+    layout, shared,
+  });
+
+  /* ---------------- school: students save / submit ---------------- */
+  const persistStudent = async (student: Student) => {
+    const id = student.id || newId();
+    const source = resolvePhoto(student, photoFiles);
+    const photo = source && source.startsWith("data:") ? await photoForUpload(source) : null;
+    const { student: stored } = await schoolApi(school!.token).saveStudent({
+      id, name: student.name, className: student.className, father: student.father, mother: student.mother,
+      dob: student.dob, mobile: student.mobile, address: student.address,
+    }, photo, shared);
+    return toLocalStudent(stored);
+  };
+
+  const saveCurrent = async () => {
+    if (!school || locked || saving) return;
+    const target = selectedId ? students.find((student) => student.id === selectedId) : draft;
+    if (!target) return;
+    if (!target.name.trim()) { setNotice(""); setError("Student ka naam zaroori hai."); return; }
+    if (!shared.school.trim() || !shared.place.trim()) { setNotice(""); setError("Pehle School name aur City / location bharein."); return; }
+    setSaving(true);
+    setError("");
+    try {
+      const saved = await persistStudent(target);
+      setStudents((list) => (selectedId ? list.map((student) => (student.id === selectedId ? saved : student)) : [...list, saved]));
+      setDraft(blankSchoolStudent());
+      setSelectedId(null);
+      setNotice(`${saved.name} save ho gaya. Agla student add karein.`);
+    } catch (reason) {
+      setNotice("");
+      setError(messageOf(reason, "Save nahi ho saka."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveAll = async () => {
+    if (!school || locked) return false;
+    const pending = students.filter((student) => !student.saved);
+    if (!pending.length) return true;
+    setSaving(true);
+    setError("");
+    let done = 0;
+    try {
+      for (const student of pending) {
+        const saved = await persistStudent(student);
+        setStudents((list) => list.map((item) => (item.id === student.id ? saved : item)));
+        done += 1;
+        setNotice(`Saving… ${done}/${pending.length}`);
+      }
+      setNotice(`${done} students save ho gaye.`);
+      return true;
+    } catch (reason) {
+      setNotice("");
+      setError(`${done} save hue, phir ruk gaya: ${messageOf(reason, "Save nahi ho saka.")}`);
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removeCurrent = async () => {
+    const target = students.find((student) => student.id === selectedId);
+    if (!school || locked || !target || !window.confirm(`${target.name} ko delete karein?`)) return;
+    setSaving(true);
+    try {
+      if (target.saved) await schoolApi(school.token).deleteStudent(target.id);
+      setStudents((list) => list.filter((student) => student.id !== target.id));
+      setSelectedId(null);
+      setNotice("Student delete ho gaya.");
+      setError("");
+    } catch (reason) {
+      setError(messageOf(reason, "Delete nahi ho saka."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const submitAll = async () => {
+    if (!school || locked || saving) return;
+    if (!selectedId && draft.name.trim()) { setNotice(""); setError("Form mein ek student bhara hua hai jo save nahi hua. Pehle 'Save student' dabayein."); return; }
+    if (!shared.school.trim() || !shared.place.trim()) { setNotice(""); setError("School name aur City / location bharna zaroori hai."); return; }
+    if (!students.length) { setNotice(""); setError("Pehle kam se kam ek student add karein."); return; }
+    if (!window.confirm(`${students.length} students ki details printer ko bhejein? Submit ke baad changes nahi ho paayenge.`)) return;
+    if (!(await saveAll())) return;
+    setSaving(true);
+    try {
+      await schoolApi(school.token).submit();
+      setStatus("submitted");
+      setSelectedId(null);
+      setError("");
+      setNotice("Details printer ko bhej di gayi hain. Yahin se status dekh sakte hain.");
+    } catch (reason) {
+      setError(messageOf(reason, "Submit nahi ho saka."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const resetAll = () => {
     setShared({ school: initialDetails.school, place: initialDetails.place, session: initialDetails.session });
-    setDraft(blankStudent());
+    setDraft(school ? blankSchoolStudent() : blankStudent());
     setStudents([]);
     setSelectedId(null);
     setSearch("");
@@ -873,40 +1066,88 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
   const headerButton = "flex cursor-pointer items-center gap-2 rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2 text-xs font-semibold text-[#ececf7] hover:bg-[#24263a] sm:text-sm";
 
   return (
-    <section className="fixed inset-0 z-[60] flex flex-col bg-[#090a14] text-[#f5f4ff]" aria-label="3D ID card editor">
+    <section className="fixed inset-0 z-[60] flex flex-col bg-[#090a14] text-[#f5f4ff]" aria-label={school ? "ID card student details" : "3D ID card editor"}>
       <header className="flex h-[68px] shrink-0 items-center justify-between gap-2 border-b border-[#26283b] bg-[#0e101c]/95 px-3 sm:px-5">
         <div className="flex items-center gap-3">
-          <button type="button" onClick={onBack} aria-label="Back to products" className="grid size-9 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]">
+          {!school && (
+            <button type="button" onClick={onBack} aria-label="Back to products" className="grid size-9 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]">
             <ArrowLeft aria-hidden="true" className="size-4" />
           </button>
+          )}
           <div>
-            <h1 className="text-sm font-bold sm:text-base">3D ID Card Editor</h1>
-            <p className="hidden text-[10px] text-[#9699af] sm:block">Excel import karein, naam par click karein, card dekhein</p>
+            <h1 className="text-sm font-bold sm:text-base">{school ? school.initial.label : "3D ID Card Editor"}</h1>
+            <p className="hidden text-[10px] text-[#9699af] sm:block">{school ? STATUS_LABEL[status] : "Excel import karein, naam par click karein, card dekhein"}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <label className={headerButton}>
-            <FileSpreadsheet aria-hidden="true" className="size-4 text-[#c9a8ff]" />
-            <span className="hidden sm:inline">Import Excel</span>
-            <input type="file" accept=".xlsx,.xls,.csv" className="sr-only" onChange={(event) => void importExcel(event)} />
-          </label>
-          <label className={headerButton}>
-            <Upload aria-hidden="true" className="size-4 text-[#c9a8ff]" />
-            <span className="hidden sm:inline">Import ZIP</span>
-            <input type="file" accept=".zip" className="sr-only" onChange={(event) => void importZip(event)} />
-          </label>
-          <button type="button" onClick={downloadTemplate} className={`${headerButton} hidden md:flex`}>
-            <Download aria-hidden="true" className="size-4" />
-            Template
-          </button>
-          <button type="button" onClick={downloadAll} disabled={busy || !students.length} className={`${headerButton} disabled:cursor-not-allowed disabled:opacity-50`}>
-            <Download aria-hidden="true" className="size-4" />
-            <span className="hidden sm:inline">{busy ? "PDF ban rahi hai…" : "Print PDF"}</span>
-          </button>
-          <button type="button" onClick={downloadCard} className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#5e19ff] to-[#a51eff] px-3.5 py-2 text-xs font-semibold text-white hover:brightness-110 sm:text-sm">
-            <Download aria-hidden="true" className="size-4" />
-            PNG
-          </button>
+          {!locked && (
+            <label className={headerButton}>
+              <FileSpreadsheet aria-hidden="true" className="size-4 text-[#c9a8ff]" />
+              <span className="hidden sm:inline">Import Excel</span>
+              <input type="file" accept=".xlsx,.xls,.csv" className="sr-only" onChange={(event) => void importExcel(event)} />
+            </label>
+          )}
+          {!school && (
+            <label className={headerButton}>
+              <Upload aria-hidden="true" className="size-4 text-[#c9a8ff]" />
+              <span className="hidden sm:inline">Import ZIP</span>
+              <input type="file" accept=".zip" className="sr-only" onChange={(event) => void importZip(event)} />
+            </label>
+          )}
+          {!locked && (
+            <button type="button" onClick={downloadTemplate} className={`${headerButton} hidden md:flex`}>
+              <Download aria-hidden="true" className="size-4" />
+              {school ? "Sample Excel" : "Template"}
+            </button>
+          )}
+          {!school && (
+            <>
+              <button type="button" onClick={downloadAll} disabled={busy || !students.length} className={`${headerButton} disabled:cursor-not-allowed disabled:opacity-50`}>
+                <Download aria-hidden="true" className="size-4" />
+                <span className="hidden sm:inline">{busy ? "PDF ban rahi hai…" : "Print PDF"}</span>
+              </button>
+              <button type="button" onClick={downloadCard} className={`${headerButton} hidden lg:flex`}>
+                <Download aria-hidden="true" className="size-4" />
+                PNG
+              </button>
+              {hasSavedTemplate && (
+                <button type="button" onClick={loadSavedTemplate} className={`${headerButton} hidden xl:flex`}>
+                  <RotateCcw aria-hidden="true" className="size-4" />
+                  Load saved
+                </button>
+              )}
+              <button type="button" onClick={() => void saveTemplate()} disabled={busy} className={`${headerButton} disabled:opacity-50`}>
+                <Save aria-hidden="true" className="size-4 text-[#c9a8ff]" />
+                <span className="hidden sm:inline">Save template</span>
+              </button>
+              <a href="/orders" target="_blank" rel="noopener noreferrer" className={`${headerButton} hidden lg:flex`}>
+                <ClipboardList aria-hidden="true" className="size-4 text-[#c9a8ff]" />
+                Orders
+              </a>
+              <button type="button" onClick={() => setSendOpen(true)} className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#5e19ff] to-[#a51eff] px-3.5 py-2 text-xs font-semibold text-white hover:brightness-110 sm:text-sm">
+                <Send aria-hidden="true" className="size-4" />
+                Send
+              </button>
+            </>
+          )}
+          {school && !locked && (
+            <>
+              <button type="button" onClick={() => void saveAll()} disabled={saving || !students.some((student) => !student.saved)} className={`${headerButton} disabled:cursor-not-allowed disabled:opacity-50`}>
+                <Save aria-hidden="true" className="size-4 text-[#c9a8ff]" />
+                <span className="hidden sm:inline">Save all ({students.filter((student) => !student.saved).length})</span>
+              </button>
+              <button type="button" onClick={() => void submitAll()} disabled={saving} className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#5e19ff] to-[#a51eff] px-3.5 py-2 text-xs font-semibold text-white hover:brightness-110 disabled:opacity-60 sm:text-sm">
+                <Send aria-hidden="true" className="size-4" />
+                Submit
+              </button>
+            </>
+          )}
+          {locked && (
+            <span className="flex items-center gap-2 rounded-xl border border-emerald-900/70 bg-emerald-950/50 px-3 py-2 text-xs font-semibold text-emerald-200 sm:text-sm">
+              <Lock aria-hidden="true" className="size-4" />
+              {STATUS_LABEL[status]}
+            </span>
+          )}
         </div>
       </header>
 
@@ -918,7 +1159,7 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
                 <Users aria-hidden="true" className="size-4 text-[#c9a8ff]" />
                 Students ({students.length})
               </h2>
-              {students.length > 0 && (
+              {!school && students.length > 0 && (
                 <button type="button" title="Clear student list" onClick={() => { setStudents([]); setSelectedId(null); setNotice(""); }} className="grid size-7 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]">
                   <Trash2 aria-hidden="true" className="size-3.5" />
                 </button>
@@ -932,7 +1173,7 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
           <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
             {filteredStudents.length === 0 && (
               <li className="p-3 text-[11px] leading-relaxed text-[#9699af]">
-                {students.length ? "Koi student nahi mila." : "Upar 'Import Excel' se students ki list add karein."}
+                {students.length ? "Koi student nahi mila." : school ? "Right side mein student ki details bharkar 'Save student' dabayein, ya upar 'Import Excel' use karein." : "Upar 'Import Excel' se students ki list add karein."}
               </li>
             )}
             {filteredStudents.map((student) => (
@@ -942,7 +1183,7 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
                     {student.name.trim().charAt(0).toUpperCase()}
                   </span>
                   <span className="min-w-0">
-                    <span className="block truncate text-xs font-semibold text-[#f1f0fa]">{student.name}</span>
+                    <span className="block truncate text-xs font-semibold text-[#f1f0fa]">{student.name}{school && !student.saved && <span title="Not saved yet" className="ml-1.5 inline-block size-1.5 rounded-full bg-[#ff9d2e] align-middle" />}</span>
                     <span className="block truncate text-[10px] text-[#9699af]">{student.className || "—"}</span>
                   </span>
                 </button>
@@ -966,11 +1207,13 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
           <div className="mb-4 flex items-center justify-between">
             <div>
               <h2 className="text-sm font-bold">Card details</h2>
-              <p className="mt-1 text-[11px] text-[#9699af]">{selectedId ? `Editing: ${current.name}` : "Changes appear in the 3D preview."}</p>
+              <p className="mt-1 text-[11px] text-[#9699af]">{selectedId ? `Editing: ${current.name}` : school ? "New student — fill the details and save." : "Changes appear in the 3D preview."}</p>
             </div>
-            <button type="button" title="Reset everything" onClick={resetAll} className="grid size-9 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]">
-              <RotateCcw aria-hidden="true" className="size-4" />
-            </button>
+            {!school && (
+              <button type="button" title="Reset everything" onClick={resetAll} className="grid size-9 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]">
+                <RotateCcw aria-hidden="true" className="size-4" />
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
@@ -988,7 +1231,7 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
             ] as const).map(([key, label]) => (
               <label key={key} className="min-w-0 text-[11px] font-medium text-[#aeb0c4]">
                 {label}
-                <input value={details[key]} onChange={(event) => updateDetail(key, event.target.value)} className={`${fieldClass} mt-1`} />
+                <input value={raw[key]} placeholder={school ? initialDetails[key] : undefined} disabled={locked} onChange={(event) => updateDetail(key, event.target.value)} className={`${fieldClass} mt-1 disabled:opacity-60`} />
               </label>
             ))}
           </div>
@@ -1004,7 +1247,7 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
                 <label key={key} className="flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border border-[#34364a] bg-[#171927] px-2 py-3 text-center text-[11px] font-semibold text-[#d8d9eb] transition hover:border-[#8d4bff]">
                   <ImagePlus aria-hidden="true" className="size-5 text-[#c9a8ff]" />
                   {added ? `${label} added` : `Add ${label.toLowerCase()}`}
-                  <input type="file" accept="image/*" className="sr-only" onChange={(event) => void chooseImage(key, event)} />
+                  <input type="file" accept="image/*" disabled={locked} className="sr-only" onChange={(event) => void chooseImage(key, event)} />
                 </label>
               ))}
             </div>
@@ -1013,15 +1256,150 @@ export default function IdCardEditor({ onBack }: { onBack: () => void }) {
             <label className="mt-3 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[#34364a] bg-[#171927] px-3 py-3 text-[11px] font-semibold text-[#d8d9eb] transition hover:border-[#8d4bff]">
               <Upload aria-hidden="true" className="size-4 text-[#c9a8ff]" />
               Upload all student photos ({Object.keys(photoFiles).length ? "added" : "bulk"})
-              <input type="file" accept="image/*" multiple className="sr-only" onChange={(event) => void importPhotos(event)} />
+              <input type="file" accept="image/*" multiple disabled={locked} className="sr-only" onChange={(event) => void importPhotos(event)} />
             </label>
             <p className="mt-2 text-[10px] leading-relaxed text-[#9699af]">Excel ke &quot;Photo&quot; column mein photo ka file name (jaise rahul.jpg) ya image link likhein, aur saari photos yahan ek saath upload karein.</p>
           </div>
+
+          {!school && (
+            <div className="mt-5">
+              <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-[.12em] text-[#9a9a90]">Logo position</h3>
+              {([["x", "Left ↔ Right"], ["y", "Up ↕ Down"], ["r", "Size"]] as const).map(([key, label]) => (
+                <label key={key} className="mt-2 block text-[11px] font-medium text-[#aeb0c4]">
+                  {label}
+                  <input type="range" min={LAYOUT_LIMITS[key][0]} max={LAYOUT_LIMITS[key][1]} value={layout[key]} onChange={(event) => setLayout((l) => ({ ...l, [key]: Number(event.target.value) }))} className="mt-1 w-full accent-[#8d4bff]" />
+                </label>
+              ))}
+              <button type="button" onClick={() => setLayout(DEFAULT_LAYOUT)} className="mt-2 text-[11px] font-semibold text-[#c9a8ff] hover:underline">Reset logo position</button>
+            </div>
+          )}
+
+          {school && !locked && (
+            <div className="mt-5 grid gap-2">
+              <button type="button" onClick={() => void saveCurrent()} disabled={saving} className="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#5e19ff] to-[#a51eff] px-4 py-3 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-60">
+                {saving ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : <Save aria-hidden="true" className="size-4" />}
+                {saving ? "Saving…" : selectedId ? "Update student" : "Save student"}
+              </button>
+              {selectedId && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={() => { setSelectedId(null); setDraft(blankSchoolStudent()); setError(""); setNotice(""); }} className={`${headerButton} justify-center`}>+ New student</button>
+                  <button type="button" onClick={() => void removeCurrent()} disabled={saving} className={`${headerButton} justify-center text-red-300 disabled:opacity-60`}><Trash2 aria-hidden="true" className="size-4" /> Delete</button>
+                </div>
+              )}
+            </div>
+          )}
+          {school && locked && (
+            <p className="mt-5 flex items-start gap-2 rounded-xl border border-emerald-900/70 bg-emerald-950/50 p-3 text-xs leading-relaxed text-emerald-200">
+              <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+              <span><b>{STATUS_LABEL[status]}.</b> Details submit ho chuki hain, ab badlav nahi ho sakta. Is page par status apne aap update hota rahega.</span>
+            </p>
+          )}
 
           {notice && <p role="status" className="mt-4 rounded-xl border border-emerald-900/70 bg-emerald-950/50 p-3 text-xs text-emerald-200">{notice}</p>}
           {error && <p role="alert" className="mt-4 rounded-xl border border-red-900/70 bg-red-950/50 p-3 text-xs text-red-200">{error}</p>}
         </aside>
       </div>
+      {sendOpen && !school && <SendDialog defaultLabel={shared.school} build={buildOrderPayload} onClose={() => setSendOpen(false)} />}
     </section>
   );
+}
+
+/* ------------------------------------------------------------- send dialog */
+function SendDialog({ defaultLabel, build, onClose }: { defaultLabel: string; build: (label: string) => Promise<Record<string, unknown>>; onClose: () => void }) {
+  const [label, setLabel] = useState(defaultLabel);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [link, setLink] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  const create = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const { path } = await createOrder(await build(label));
+      setLink(`${window.location.origin}${path}`);
+    } catch (reason) {
+      setError(messageOf(reason, "Link nahi ban saka."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(link); setCopied(true); window.setTimeout(() => setCopied(false), 2000); } catch { setError("Copy nahi ho saka, link ko select karke copy karein."); }
+  };
+  const field = "w-full rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2.5 text-sm text-[#f1f0fa] outline-none focus:border-[#8d4bff]";
+
+  return (
+    <div className="fixed inset-0 z-[120] grid place-items-center bg-black/70 p-4" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-label="Send to school" className="w-full max-w-md rounded-2xl border border-[#34364a] bg-[#0e101c] p-5 text-[#f5f4ff] shadow-2xl">
+        <h2 className="text-base font-bold">{link ? "Link ready" : "Send to school"}</h2>
+        {!link ? (
+          <>
+            <p className="mt-1 text-xs leading-relaxed text-[#9699af]">Is design ka ek link banega. School wale link kholkar students ki details, logo aur signature bharenge.</p>
+            <label className="mt-4 block text-[11px] font-medium text-[#aeb0c4]">School / order name
+              <input value={label} onChange={(event) => setLabel(event.target.value)} maxLength={80} className={`${field} mt-1`} />
+            </label>
+            {error && <p role="alert" className="mt-3 rounded-xl border border-red-900/70 bg-red-950/50 p-3 text-xs text-red-200">{error}</p>}
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={onClose} className="rounded-xl border border-[#34364a] px-4 py-2 text-sm">Cancel</button>
+              <button type="button" onClick={() => void create()} disabled={busy} className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#5e19ff] to-[#a51eff] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+                {busy ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : <Send aria-hidden="true" className="size-4" />}
+                {busy ? "Creating…" : "Create link"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="mt-1 text-xs text-[#9699af]">Ye link school ko bhejein. Details aane par aapko Orders mein dikhengi.</p>
+            <input readOnly value={link} onFocus={(event) => event.currentTarget.select()} className={`${field} mt-4`} />
+            {error && <p role="alert" className="mt-3 text-xs text-red-300">{error}</p>}
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => void copy()} className="flex items-center justify-center gap-2 rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2.5 text-sm font-semibold"><Copy aria-hidden="true" className="size-4" />{copied ? "Copied!" : "Copy link"}</button>
+              <a href={`https://wa.me/?text=${encodeURIComponent(`Please fill the student details for ID cards here: ${link}`)}`} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center gap-2 rounded-xl bg-[#16a34a] px-3 py-2.5 text-sm font-semibold text-white"><MessageCircle aria-hidden="true" className="size-4" />WhatsApp</a>
+            </div>
+            <div className="mt-4 flex items-center justify-between text-sm">
+              <a href="/orders" target="_blank" rel="noopener noreferrer" className="font-semibold text-[#c9a8ff] hover:underline">Open Orders</a>
+              <button type="button" onClick={onClose} className="rounded-xl border border-[#34364a] px-4 py-2">Done</button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------- printer: order -> PDF */
+// Orders dashboard se: saare students ke cards ek print-ready PDF mein (54 x 85.6 mm)
+export async function buildOrderPdf(order: PublicOrder): Promise<number> {
+  const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: [CARD_MM_WIDTH, CARD_MM_HEIGHT], compress: true });
+  const canvas = document.createElement("canvas");
+  canvas.width = CARD_WIDTH;
+  canvas.height = CARD_HEIGHT;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Could not create the card image.");
+  const tryLoad = async (source: string | null) => {
+    if (!source) return undefined;
+    try { return await loadImage(source); } catch { return undefined; }
+  };
+  const [background, logo, signature] = await Promise.all([
+    tryLoad(order.template.backgroundUrl),
+    tryLoad(order.common.logoUrl ?? order.template.logoUrl),
+    tryLoad(order.common.signatureUrl ?? order.template.signatureUrl),
+  ]);
+  let missingPhotos = 0;
+  for (const [index, student] of order.students.entries()) {
+    const photo = await tryLoad(student.photoUrl);
+    if (!photo) missingPhotos += 1;
+    const details: CardDetails = {
+      school: order.common.school, place: order.common.place, session: order.common.session,
+      name: student.name, className: student.className, father: student.father, mother: student.mother,
+      dob: student.dob, mobile: student.mobile, address: student.address,
+    };
+    drawCard(context, details, { background, photo, logo, signature }, true, order.template.layout);
+    if (index > 0) pdf.addPage([CARD_MM_WIDTH, CARD_MM_HEIGHT], "portrait");
+    pdf.addImage(canvas.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, CARD_MM_WIDTH, CARD_MM_HEIGHT);
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+  }
+  pdf.save(`${order.label.trim().replace(/[^\w-]+/g, "_") || "ID_Cards"}_ID_Cards.pdf`);
+  return missingPhotos;
 }
