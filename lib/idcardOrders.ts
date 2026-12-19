@@ -94,7 +94,10 @@ export async function listOrders(owner?: { mobile: string }): Promise<OrderSumma
 async function editableOrder(id: string) {
   const order = await getOrder(id);
   if (!order) throw new OrderError("This link is not valid.", 404);
-  if (order.status !== "awaiting") throw new OrderError("Details are already submitted, so they can't be changed now.", 409);
+  // Submit ke baad bhi printing shuru hone tak school edit kar sakta hai
+  if (order.status === "printing" || order.status === "delivered") {
+    throw new OrderError("Printing has started, so details can't be changed now. Please contact the printer.", 409);
+  }
   return order;
 }
 
@@ -119,15 +122,20 @@ export async function saveStudent(id: string, input: Record<string, unknown>, ph
   if (shared) {
     order.common = { ...order.common, ...cleanShared(shared, order.common) };
   }
+  if (order.status === "submitted") order.editedAfterSubmitAt = Date.now();
   order.updatedAt = Date.now();
   await setJSON(orderKey(id), order);
   return student;
 }
 
 export async function deleteStudent(id: string, sid: unknown) {
-  await editableOrder(id);
+  const order = await editableOrder(id);
   if (typeof sid !== "string") throw new OrderError("Invalid student id.");
   await hDel(studentsKey(id), sid);
+  if (order.status === "submitted") {
+    order.editedAfterSubmitAt = order.updatedAt = Date.now();
+    await setJSON(orderKey(id), order);
+  }
 }
 
 export async function setCommonImage(id: string, kind: unknown, data: unknown) {
@@ -135,6 +143,7 @@ export async function setCommonImage(id: string, kind: unknown, data: unknown) {
   if (kind !== "logo" && kind !== "signature") throw new OrderError("Invalid image type.");
   const url = await saveDataUrl(data, id);
   if (kind === "logo") order.common.logoUrl = url; else order.common.signatureUrl = url;
+  if (order.status === "submitted") order.editedAfterSubmitAt = Date.now();
   order.updatedAt = Date.now();
   await setJSON(orderKey(id), order);
   return url;
@@ -142,6 +151,7 @@ export async function setCommonImage(id: string, kind: unknown, data: unknown) {
 
 export async function submitOrder(id: string) {
   const order = await editableOrder(id);
+  if (order.status === "submitted") return;
   if (!(await hGetAll(studentsKey(id))).length) throw new OrderError("Add at least one student before submitting.");
   order.status = "submitted";
   order.submittedAt = order.updatedAt = Date.now();

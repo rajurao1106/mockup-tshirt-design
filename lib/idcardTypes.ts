@@ -34,6 +34,7 @@ export type Order = {
   createdAt: number;
   updatedAt: number;
   submittedAt?: number;
+  editedAfterSubmitAt?: number; // school ne submit ke baad kuch badla
   status: OrderStatus;
   template: { backgroundUrl: string | null; logoUrl: string | null; signatureUrl: string | null; layout: LogoLayout };
   common: Shared & { logoUrl: string | null; signatureUrl: string | null };

@@ -407,7 +407,7 @@ export default function IdCardEditor({ onBack, school }: { onBack: () => void; s
   const [shared, setShared] = useState<Shared>(initialOrder ? { school: initialOrder.common.school === initialDetails.school ? "" : initialOrder.common.school, place: initialOrder.common.place === initialDetails.place ? "" : initialOrder.common.place, session: initialOrder.common.session } : { school: initialDetails.school, place: initialDetails.place, session: initialDetails.session });
   const [draft, setDraft] = useState<Student>(school ? blankSchoolStudent : blankStudent);
   const [students, setStudents] = useState<Student[]>(() => (initialOrder ? initialOrder.students.map(toLocalStudent) : []));
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(() => (initialOrder && initialOrder.status !== "awaiting" && initialOrder.students.length ? initialOrder.students[0].id : null));
   const [search, setSearch] = useState("");
   const [common, setCommon] = useState<{ logo: string | null; signature: string | null }>({
     logo: initialOrder ? initialOrder.common.logoUrl ?? initialOrder.template.logoUrl : null,
@@ -426,7 +426,8 @@ export default function IdCardEditor({ onBack, school }: { onBack: () => void; s
   const [hasSavedTemplate, setHasSavedTemplate] = useState(() => {
     try { return Boolean(localStorage.getItem(TEMPLATE_KEY)); } catch { return false; }
   });
-  const locked = Boolean(school) && status !== "awaiting";
+  // Submit ke baad bhi printing shuru hone tak school edit kar sakta hai
+  const locked = Boolean(school) && (status === "printing" || status === "delivered");
 
   const current = students.find((student) => student.id === selectedId) ?? draft;
   const photoSrc = useMemo(() => resolvePhoto(current, photoFiles), [current, photoFiles]);
@@ -975,9 +976,8 @@ export default function IdCardEditor({ onBack, school }: { onBack: () => void; s
     try {
       const saved = await persistStudent(target);
       setStudents((list) => (selectedId ? list.map((student) => (student.id === selectedId ? saved : student)) : [...list, saved]));
-      setDraft(blankSchoolStudent());
-      setSelectedId(null);
-      setNotice(`${saved.name} save ho gaya. Agla student add karein.`);
+      setSelectedId(saved.id); // save ke baad details dikhti rehti hain, edit karna ho to seedha badlein
+      setNotice(`${saved.name} save ho gaya. Kuch badalna ho to yahin badal kar "Update student" dabayein; agla student jodne ke liye "+ New student" dabayein.`);
     } catch (reason) {
       setNotice("");
       setError(messageOf(reason, "Save nahi ho saka."));
@@ -1033,15 +1033,15 @@ export default function IdCardEditor({ onBack, school }: { onBack: () => void; s
     if (!selectedId && draft.name.trim()) { setNotice(""); setError("Form mein ek student bhara hua hai jo save nahi hua. Pehle 'Save student' dabayein."); return; }
     if (!shared.school.trim() || !shared.place.trim()) { setNotice(""); setError("School name aur City / location bharna zaroori hai."); return; }
     if (!students.length) { setNotice(""); setError("Pehle kam se kam ek student add karein."); return; }
-    if (!window.confirm(`${students.length} students ki details printer ko bhejein? Submit ke baad changes nahi ho paayenge.`)) return;
+    if (!window.confirm(`${students.length} students ki details printer ko bhejein? Printing shuru hone ke baad changes nahi ho paayenge.`)) return;
     if (!(await saveAll())) return;
     setSaving(true);
     try {
       await schoolApi(school.token).submit();
       setStatus("submitted");
-      setSelectedId(null);
+      setSelectedId((id) => id ?? students[0]?.id ?? null);
       setError("");
-      setNotice("Details printer ko bhej di gayi hain. Yahin se status dekh sakte hain.");
+      setNotice("Details printer ko bhej di gayi hain. Printing shuru hone tak aap yahin se badlav kar sakte hain.");
     } catch (reason) {
       setError(messageOf(reason, "Submit nahi ho saka."));
     } finally {
@@ -1136,10 +1136,17 @@ export default function IdCardEditor({ onBack, school }: { onBack: () => void; s
                 <Save aria-hidden="true" className="size-4 text-[#c9a8ff]" />
                 <span className="hidden sm:inline">Save all ({students.filter((student) => !student.saved).length})</span>
               </button>
-              <button type="button" onClick={() => void submitAll()} disabled={saving} className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#5e19ff] to-[#a51eff] px-3.5 py-2 text-xs font-semibold text-white hover:brightness-110 disabled:opacity-60 sm:text-sm">
-                <Send aria-hidden="true" className="size-4" />
-                Submit
-              </button>
+              {status === "awaiting" ? (
+                <button type="button" onClick={() => void submitAll()} disabled={saving} className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#5e19ff] to-[#a51eff] px-3.5 py-2 text-xs font-semibold text-white hover:brightness-110 disabled:opacity-60 sm:text-sm">
+                  <Send aria-hidden="true" className="size-4" />
+                  Submit
+                </button>
+              ) : (
+                <span className="hidden items-center gap-2 rounded-xl border border-emerald-900/70 bg-emerald-950/50 px-3 py-2 text-xs font-semibold text-emerald-200 sm:flex">
+                  <Send aria-hidden="true" className="size-4" />
+                  Submitted · edit allowed
+                </span>
+              )}
             </>
           )}
           {locked && (
@@ -1288,10 +1295,15 @@ export default function IdCardEditor({ onBack, school }: { onBack: () => void; s
               )}
             </div>
           )}
+          {school && status === "submitted" && (
+            <p className="mt-5 rounded-xl border border-emerald-900/70 bg-emerald-950/50 p-3 text-xs leading-relaxed text-emerald-200">
+              <b>Submitted — printer ko mil gaya.</b> Printing shuru hone tak aap kisi bhi student ko chunkar badal sakte hain, ya naya add kar sakte hain. Badlav printer ko apne aap dikhenge.
+            </p>
+          )}
           {school && locked && (
             <p className="mt-5 flex items-start gap-2 rounded-xl border border-emerald-900/70 bg-emerald-950/50 p-3 text-xs leading-relaxed text-emerald-200">
               <Lock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              <span><b>{STATUS_LABEL[status]}.</b> Details submit ho chuki hain, ab badlav nahi ho sakta. Is page par status apne aap update hota rahega.</span>
+              <span><b>{STATUS_LABEL[status]}.</b> Printing shuru ho chuki hai, isliye ab badlav nahi ho sakta. Kuch badalna ho to printer se sampark karein. Status yahin apne aap update hota rahega.</span>
             </p>
           )}
 

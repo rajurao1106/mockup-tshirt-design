@@ -105,6 +105,9 @@ export default function OrdersDashboard() {
                 </div>
                 <span className={`rounded-full px-3 py-1 text-xs font-bold ${BADGE[open.status]}`}>{STATUS_LABEL[open.status]}</span>
               </div>
+              {open.editedAfterSubmitAt && (
+                <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-800">School ne submit ke baad changes kiye ({when(open.editedAfterSubmitAt)}). Niche latest details hain — print se pehle PDF dobara banayein.</p>
+              )}
 
               <div className="mt-4 flex flex-wrap gap-2">
                 <button type="button" onClick={() => void pdf()} disabled={!open.students.length || busy === "pdf"} className="flex items-center gap-2 rounded-full bg-[#0a63e0] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
