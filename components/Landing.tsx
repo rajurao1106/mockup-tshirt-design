@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import Image from "next/image";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Box, Check, Clock, Flag, IdCard, Layers, Lock, Medal, Menu, MessageCircle, Shirt, X } from "lucide-react";
+import { ArrowRight, Box, Clock, Flag, Gem, Headset, IdCard, Layers, Lock, Medal, Menu, MessageCircle, Shirt, ShieldCheck, Star, X, Zap, CirclePlay } from "lucide-react";
 import { ITEMS, Art, type Item } from "./HomePage";
 import DemoModal, { WHATSAPP, type DemoSession } from "./DemoModal";
 import { VIEW_ONLY_KEY } from "./DemoShell";
@@ -116,45 +117,62 @@ const demoLabel = active ? "Open Demo" : viewOnly ? "View Demo" : "Try Demo";
 }
 
 /* -------------------------------------------------------------------- hero */
+// Images: public/assets/homepage/hero-bg.webp (arcs background) aur public/assets/homepage/merch.webp (transparent merch collection)
+const HERO_FEATURES: { Icon: typeof Gem; a: string; b: string }[] = [
+  { Icon: Gem, a: "Premium", b: "Quality" },
+  { Icon: Zap, a: "Fast", b: "Delivery" },
+  { Icon: Headset, a: "Dedicated", b: "Support" },
+  { Icon: ShieldCheck, a: "Trusted", b: "Brand" },
+];
+
 function Hero({ onTry, active, viewOnly }: { onTry: () => void; active: boolean; viewOnly: boolean }) {
-  const tiles = useMemo(() => {
-    const pick = (f: (i: Item) => boolean) => ITEMS.find(f);
-    return [pick((i) => i.key === "tshirt-round-neck") ?? pick((i) => i.kind === "tshirt"), pick((i) => i.kind === "idcard"), pick((i) => i.kind === "lanyard"), pick((i) => i.kind === "flex")]
-      .filter((i): i is Item => Boolean(i));
-  }, []);
+  const demoText = active ? "Open Demo" : viewOnly ? "View Demo" : "Try Free Demo";
 
   return (
-    <section className="relative overflow-hidden bg-[radial-gradient(ellipse_at_top_right,#dbe8ff_0%,#f8faff_55%)]">
-      <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 py-14 sm:px-6 lg:grid-cols-[1.05fr_1fr] lg:py-24">
-        <div>
-          <span className="inline-flex items-center gap-2 rounded-full border border-[#cfdcfb] bg-white px-4 py-1.5 text-sm font-semibold text-[#0a63e0]">
-            <span className="size-2 rounded-full bg-[#16a34a]" /> Free 2-day live demo
+    <section className="relative isolate overflow-hidden bg-[#eaf2ff] w-full lg:flex lg:min-h-[clamp(640px,54vw,900px)] lg:items-center">
+      {/* desktop: poori showcase image background hai (merch image me hi hai) */}
+      <Image src="/assets/homepage/hero-showcase.webp" alt="" fill priority sizes="100vw" className="-z-10 hidden object-cover object-right-bottom lg:block" />
+
+      <div className="mx-auto grid w-full max-w-7xl items-center gap-6 px-4 pb-0 pt-10 sm:px-6 sm:pt-14 lg:min-h-[640px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:gap-4 lg:py-16 xl:min-h-[700px]">
+        <div className="max-w-xl">
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#d6e3fb] bg-white/90 px-4 py-1.5 text-xs font-semibold text-[#1b3a7a] shadow-sm sm:text-sm">
+            <Star className="size-4 fill-[#ff7a00] text-[#ff7a00]" aria-hidden="true" /> Premium Corporate Merchandise
           </span>
-          <h1 className="mt-5 text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">
-            See your design on the product <span className="text-[#0a63e0]">before you print it.</span>
+
+          <h1 className="mt-5 text-[2.9rem] font-black leading-[1.02] tracking-tight text-[#0d2a6b] sm:text-6xl lg:text-[4.4rem] xl:text-[5rem]">
+            Your Brand.
+            <span className="block">
+              <span className="text-[#0a63e0]">Every</span>
+              <span className="text-[#ff7a00]">where.</span>
+            </span>
           </h1>
-          <p className="mt-5 max-w-xl text-lg leading-relaxed text-[#4a5a86]">
-            Create realistic 3D mockups of T-shirts, ID cards, lanyards and flags. Upload your artwork, pick a template and preview the result in seconds.
+
+          <p className="mt-5 max-w-md text-base font-medium leading-relaxed text-[#1f2f5c] sm:text-lg">
+            Custom merchandise to represent your brand with style and professionalism.
           </p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <button type="button" onClick={onTry} className="inline-flex h-14 items-center gap-2 rounded-full bg-[#0a63e0] px-7 py-3.5 font-semibold text-white shadow-[0_10px_28px_rgba(10,99,224,0.38)] transition hover:bg-[#0852bd]">
-              {active ? "Open Demo" : viewOnly ? "View Demo" : "Try Free Demo"} <ArrowRight className="size-5" aria-hidden="true" />
+
+          <div className="mt-7 flex flex-wrap gap-3">
+            <a href="#products" className="inline-flex h-12 items-center gap-2 rounded-full bg-gradient-to-b from-[#ff9a1f] to-[#ff6a00] px-7 font-semibold text-white shadow-[0_10px_26px_rgba(255,106,0,0.4)] transition hover:brightness-105 active:scale-[0.98] sm:h-14 sm:px-8">
+              Explore Products <ArrowRight className="size-5" aria-hidden="true" />
+            </a>
+            <button type="button" onClick={onTry} className="inline-flex h-12 items-center gap-2.5 rounded-full border border-[#c9d8f6] bg-white/90 px-6 font-semibold text-[#0d2a6b] shadow-sm transition hover:border-[#0a63e0] active:scale-[0.98] sm:h-14 sm:px-7">
+              <CirclePlay className="size-5 text-[#0a63e0]" aria-hidden="true" /> {demoText}
             </button>
-            <a href="#products" className="inline-flex items-center rounded-full border border-[#cfdcfb] bg-white px-7 py-3.5 font-semibold text-[#0b1f4d] transition hover:border-[#0a63e0]">Explore products</a>
           </div>
-          <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm font-medium text-[#4a5a86]">
-            {["No payment needed", "Works on phone & desktop", "Your designs stay on your device"].map((t) => (
-              <li key={t} className="flex items-center gap-2"><Check className="size-4 text-[#16a34a]" aria-hidden="true" /> {t}</li>
+
+          <ul className="mt-9 grid grid-cols-2 gap-y-4 sm:grid-cols-4 sm:gap-y-0">
+            {HERO_FEATURES.map(({ Icon, a, b }, i) => (
+              <li key={a} className={`flex items-center gap-2.5 sm:px-3 ${i > 0 ? "sm:border-l sm:border-[#c9d8f6]" : "sm:pl-0"}`}>
+                <Icon className="size-6 shrink-0 text-[#0d2a6b]" aria-hidden="true" />
+                <span className="text-xs font-semibold leading-tight text-[#1f2f5c]">{a}<br />{b}</span>
+              </li>
             ))}
           </ul>
         </div>
 
-        <div className="relative mx-auto grid w-full max-w-md grid-cols-2 gap-4 sm:max-w-lg" aria-hidden="true">
-          {tiles.map((item, i) => (
-            <div key={item.key} className={`grid aspect-square place-items-center rounded-[2rem] border border-[#e3e9f7] bg-white shadow-[0_18px_46px_rgba(37,99,235,0.13)] ${i % 2 ? "translate-y-6" : ""}`}>
-              <Art item={item} />
-            </div>
-          ))}
+        {/* mobile: image text ke neeche poori width me; desktop par ye cell khali (image background me hai) */}
+        <div className="-mx-4 sm:-mx-6 lg:hidden">
+          <Image src="/assets/homepage/hero-showcase.webp" alt="SolvitUp branded merchandise: T-shirt, tote bag, cap, mug, notebook, pen, lanyard with ID card and flag" width={1693} height={929} priority sizes="100vw" className="h-auto w-full" />
         </div>
       </div>
     </section>
