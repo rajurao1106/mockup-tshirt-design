@@ -1,7 +1,9 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
+import { notFound, useRouter } from "next/navigation";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { ArrowRight, Bell, Flag, Headphones, Heart, House, IdCard, LayoutGrid, List, Medal, Moon, Search, Shirt } from "lucide-react";
 import { SHIRT_TYPES, ShirtTypeIcon, type ShirtTypeId } from "./shirtTypes";
 import { FLAG_TYPES, type FlagTypeId } from "./flagTypes";
@@ -52,8 +54,13 @@ const CATEGORIES = [
 ] as const;
 const KIND_LABEL: Record<Kind, string> = { tshirt: "T-Shirts", idcard: "ID Cards", lanyard: "Lanyards", flex: "Flags" };
 
+// Alag URLs: /mockups (sab products), /mockups/category/<slug> (category), /mockups/editor/<key> (editor)
+const CAT_SLUG: Record<CatId, string> = { all: "", tshirt: "t-shirts", idcard: "id-cards", lanyard: "lanyards", flex: "flags" };
+const SLUG_CAT = new Map<string, CatId>(Object.entries(CAT_SLUG).filter(([, slug]) => slug).map(([id, slug]) => [slug, id as CatId]));
+const catHref = (id: CatId) => (id === "all" ? "/mockups" : `/mockups/category/${CAT_SLUG[id]}`);
+const editorHref = (key: string) => `/mockups/editor/${key}`;
+
 type SortId = "popular" | "az" | "za";
-type OpenView = { item: Item } | null;
 
 /* ------------------------------------------------------- saved settings */
 // localStorage wali values: theme aur favourites, refresh ke baad bhi rehti hain
@@ -80,31 +87,18 @@ const DARK = "[--bg:#0a0f1f] [--panel:#121a30] [--line:#243052] [--text:#eef2ff]
 const BOX = "border border-[var(--line)] bg-[var(--panel)]";
 
 /* ------------------------------------------------------------------ page */
-export default function HomePage() {
-  const [category, setCategory] = useState<CatId>("all");
+export default function HomePage({ categorySlug, itemKey }: { categorySlug?: string; itemKey?: string }) {
+  const router = useRouter();
+  const category: CatId = categorySlug ? SLUG_CAT.get(categorySlug) ?? "all" : "all";
+  const openItem = itemKey ? ITEMS.find((it) => it.key === itemKey) : undefined;
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortId>("popular");
   const [layout, setLayout] = useState<"grid" | "list">("grid");
-  const [view, setView] = useState<OpenView>(null);
   const [panel, setPanel] = useState<"help" | "bell" | null>(null);
   const dark = useStored("theme") === "dark";
   const favRaw = useStored("favourites");
   const favs = useMemo(() => favRaw.split(",").filter(Boolean), [favRaw]);
-
-  // browser ka back button se home par wapas aana
-  useEffect(() => {
-    const onPop = () => setView(null);
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
-  const openItem = useCallback((item: Item) => {
-    window.history.pushState({ editor: item.key }, "");
-    setView({ item });
-  }, []);
-  const goHome = useCallback(() => {
-    if (window.history.state?.editor) window.history.back();
-    else setView(null);
-  }, []);
+  const goHome = useCallback(() => router.push("/mockups"), [router]);
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -115,8 +109,10 @@ export default function HomePage() {
     return out;
   }, [category, query, sort]);
 
-  if (view) {
-    const { item } = view;
+  if ((categorySlug && !SLUG_CAT.has(categorySlug)) || (itemKey && !openItem)) notFound();
+
+  if (openItem) {
+    const item = openItem;
     const editor = item.kind === "tshirt" ? <Mockwear key={item.key} initialShirtType={item.shirtType} initialColor={SHIRT_COLOR} onHome={goHome} />
       : item.kind === "idcard" ? <IdCardEditor onBack={goHome} />
       : item.kind === "lanyard" ? <LanyardEditor onBack={goHome} />
@@ -134,16 +130,16 @@ export default function HomePage() {
       <aside className="flex flex-col gap-4 border-b border-[var(--line)] bg-[var(--panel)] p-4 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto lg:border-b-0 lg:border-r">
         <div className="px-2 text-4xl font-extrabold tracking-tight">Solvit<span className="text-[#ff7a00]">Up</span></div>
         <nav aria-label="Product categories" className="hidden space-y-1 lg:block">
-          <button type="button" onClick={() => { setCategory("all"); setQuery(""); }} className="flex w-full items-center gap-4 rounded-xl bg-[#0a63e0] px-4 py-3.5 font-semibold text-white">
+          <Link href="/mockups" className="flex w-full items-center gap-4 rounded-xl bg-[#0a63e0] px-4 py-3.5 font-semibold text-white">
             <House className="size-6" aria-hidden="true" /> Dashboard
-          </button>
+          </Link>
           {CATEGORIES.map(({ id, side, Icon }) => (
-            <button key={id} type="button" aria-current={category === id} onClick={() => setCategory(id)}
+            <Link key={id} href={catHref(id)} aria-current={category === id ? "page" : undefined}
               className={`flex w-full items-center gap-4 rounded-xl px-4 py-3 text-left hover:bg-[var(--soft)] ${category === id ? "bg-[var(--soft)] font-semibold" : ""}`}>
               <Icon className="size-6" aria-hidden="true" />
               <span className="flex-1">{side}</span>
               <span className="grid size-8 place-items-center rounded-full bg-[var(--soft)] text-sm text-[#2f7df4]">{count(id)}</span>
-            </button>
+            </Link>
           ))}
         </nav>
         <div className="flex flex-wrap items-center justify-between gap-2 lg:block lg:space-y-1 lg:border-t lg:border-[var(--line)] lg:pt-4">
@@ -180,10 +176,10 @@ export default function HomePage() {
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex max-w-full gap-3 overflow-x-auto">
             {CATEGORIES.map(({ id, label, Icon }) => (
-              <button key={id} type="button" aria-pressed={category === id} onClick={() => setCategory(id)}
+              <Link key={id} href={catHref(id)} aria-current={category === id ? "page" : undefined}
                 className={`flex shrink-0 items-center gap-2.5 rounded-full px-5 py-3 font-medium ${category === id ? "bg-[#0b3285] text-white" : BOX}`}>
                 <Icon className="size-5" aria-hidden="true" /> {label}
-              </button>
+              </Link>
             ))}
           </div>
           <div className="flex items-center gap-3">
@@ -209,13 +205,13 @@ export default function HomePage() {
             const fav = favs.includes(item.key);
             return (
               <li key={item.key} className={`${BOX} relative rounded-3xl shadow-[0_6px_22px_rgba(37,99,235,0.09)] transition hover:border-[#0a63e0]`}>
-                <button type="button" onClick={() => openItem(item)} aria-label={`Open ${item.label} editor`} className={`flex w-full text-left ${grid ? "h-full flex-col p-4" : "items-center gap-4 p-3 pr-14"}`}>
+                <Link href={editorHref(item.key)} aria-label={`Open ${item.label} editor`} className={`flex w-full text-left ${grid ? "h-full flex-col p-4" : "items-center gap-4 p-3 pr-14"}`}>
                   <span className={`grid place-items-center ${grid ? "aspect-square w-full pt-6" : "size-20 shrink-0"}`}><Art item={item} /></span>
                   <span className={`flex items-center justify-between gap-2 ${grid ? "mt-auto pt-2" : "flex-1"}`}>
                     <span><b className="block text-[15px] leading-snug">{item.label}</b><span className="text-sm text-[var(--muted)]">{KIND_LABEL[item.kind]}</span></span>
                     <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#ff8a00] text-white"><ArrowRight className="size-5" aria-hidden="true" /></span>
                   </span>
-                </button>
+                </Link>
                 {grid && <span className="pointer-events-none absolute left-3 top-3 rounded-full border border-[var(--line)] px-2.5 py-1 text-xs font-bold text-[#2f7df4]">3D+</span>}
                 <button type="button" aria-label={`Favourite ${item.label}`} aria-pressed={fav} onClick={() => toggleFav(item.key)} className="absolute right-3 top-3 p-1 text-[#2f7df4]">
                   <Heart className={`size-5 ${fav ? "fill-current" : ""}`} />

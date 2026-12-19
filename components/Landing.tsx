@@ -1,62 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ArrowRight, Box, Check, Clock, Flag, IdCard, Layers, Lock, Medal, Menu, MessageCircle, Shirt, X } from "lucide-react";
-import HomePage, { ITEMS, Art, type Item } from "./HomePage";
+import { ITEMS, Art, type Item } from "./HomePage";
 import DemoModal, { WHATSAPP, type DemoSession } from "./DemoModal";
+import { VIEW_ONLY_KEY } from "./DemoShell";
 
 type Kind = Item["kind"];
 type SessionState = { status: "loading" | "none" | "active" | "expired"; name?: string; expiresAt?: number };
-
-/* ------------------------------------------------------------ demo session */
-// Demo khatam hone ke baad user mojooda products aur data dekhta rahta hai (view-only).
-// Kuch naya add karne ki koshish par ("Your free demo has ended") message aata hai:
-// file upload / drop / paste, aur server wale features (AI try-on, link banana) jo 401 dete hain.
-function useBlockAdds(enabled: boolean, onBlocked: () => void) {
-  useEffect(() => {
-    if (!enabled) return;
-    const isFileTarget = (target: EventTarget | null) => {
-      const el = target instanceof Element ? target : null;
-      if (!el) return false;
-      return Boolean(el.closest('input[type="file"]') || el.closest("label")?.querySelector('input[type="file"]'));
-    };
-    const block = (e: Event) => { e.preventDefault(); e.stopPropagation(); onBlocked(); };
-    const onClick = (e: MouseEvent) => { if (isFileTarget(e.target)) block(e); };
-    const onDrop = (e: DragEvent) => { if (e.dataTransfer?.files?.length) block(e); };
-    const onDragOver = (e: DragEvent) => { if (e.dataTransfer?.types?.includes("Files")) e.preventDefault(); };
-    const onPaste = (e: ClipboardEvent) => { if (e.clipboardData?.files?.length) block(e); };
-    document.addEventListener("click", onClick, true);
-    document.addEventListener("drop", onDrop, true);
-    document.addEventListener("dragover", onDragOver, true);
-    document.addEventListener("paste", onPaste, true);
-
-    const originalFetch = window.fetch;
-    window.fetch = async (...args: Parameters<typeof fetch>) => {
-      const response = await originalFetch(...args);
-      const input = args[0];
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (response.status === 401 && /\/api\/(tryon|idcard\/orders)/.test(url)) onBlocked();
-      return response;
-    };
-    return () => {
-      document.removeEventListener("click", onClick, true);
-      document.removeEventListener("drop", onDrop, true);
-      document.removeEventListener("dragover", onDragOver, true);
-      document.removeEventListener("paste", onPaste, true);
-      window.fetch = originalFetch;
-    };
-  }, [enabled, onBlocked]);
-}
-
-function formatLeft(ms: number) {
-  const total = Math.max(0, Math.ceil(ms / 1000));
-  const d = Math.floor(total / 86400);
-  const h = Math.floor((total % 86400) / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  if (d > 0) return `${d}d ${h}h ${String(m).padStart(2, "0")}m`;
-  const s = total % 60;
-  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
 
 const NAV = [
   { href: "#about", label: "About" },
@@ -73,80 +25,57 @@ const CATEGORY_META: { kind: Kind; title: string; text: string; Icon: typeof Shi
 
 /* -------------------------------------------------------------------- page */
 export default function Landing() {
+  const router = useRouter();
   const [session, setSession] = useState<SessionState>({ status: "loading" });
   const [modal, setModal] = useState<null | "form" | "used">(null);
-  const [inApp, setInApp] = useState(false);
   const [menu, setMenu] = useState(false);
-  const [now, setNow] = useState(0);
 
   // page khulte hi dekho ki is device par demo chal raha hai ya khatam ho chuka hai
   useEffect(() => {
     let cancelled = false;
     fetch("/api/demo/session", { cache: "no-store" })
-      .then((r) => r.json())
-      .then((d: { status: SessionState["status"]; name?: string; remainingMs?: number }) => {
+      .then((r) => {
+        if (!r.ok) throw new Error(`session ${r.status}`);
+        return r.json();
+      })
+      .then((d: { status?: string; name?: string }) => {
         if (cancelled) return;
-        setSession({ status: d.status, name: d.name, expiresAt: d.status === "active" && typeof d.remainingMs === "number" ? Date.now() + d.remainingMs : undefined });
+        let status: SessionState["status"] = d.status === "active" || d.status === "expired" ? d.status : "none";
+        // number pehle use ho chuka tha (cookie nahi): is browser ko view-only maano
+        try { if (status === "none" && sessionStorage.getItem(VIEW_ONLY_KEY)) status = "expired"; } catch {}
+        setSession({ status, name: d.name });
+        // /mockups seedha khola aur demo shuru nahi hai: form kholo
+        if (status === "none" && window.location.search.includes("try=1")) setModal("form");
       })
       .catch(() => !cancelled && setSession({ status: "none" }));
     return () => { cancelled = true; };
   }, []);
 
-  const active = session.status === "active" && session.expiresAt !== undefined;
-  const expiresAt = session.expiresAt;
-
-  // countdown; zero hote hi view-only mode (koi popup nahi, data wahi rehta hai)
-  useEffect(() => {
-    if (!active) return;
-    const tick = () => {
-      const t = Date.now();
-      setNow(t);
-      if (expiresAt !== undefined && t >= expiresAt) {
-        setSession((s) => ({ ...s, status: "expired", expiresAt: undefined }));
-      }
-    };
-    tick();
-    const id = window.setInterval(tick, 1000);
-    return () => window.clearInterval(id);
-  }, [active, expiresAt]);
+  const active = session.status === "active";
+  const viewOnly = session.status === "expired";
 
   const tryDemo = useCallback(() => {
     setMenu(false);
-    if (session.status === "active" || session.status === "expired") setInApp(true);
+    if (session.status === "loading") return; // session check abhi chal raha hai
+    if (session.status === "active" || session.status === "expired") router.push("/mockups");
     else setModal("form");
-  }, [session.status]);
+  }, [session.status, router]);
 
   const onStarted = (s: DemoSession) => {
     setSession({ status: "active", name: s.name, expiresAt: s.expiresAt });
     setModal(null);
-    setInApp(true);
+    router.push("/mockups");
   };
   // number pehle use ho chuka: seedha view-only demo, message tab aayega jab kuch add karne jaayein
-  const onUsed = () => { setSession({ status: "expired" }); setModal(null); setInApp(true); };
+  const onUsed = () => {
+    try { sessionStorage.setItem(VIEW_ONLY_KEY, "1"); } catch {}
+    setSession({ status: "expired" });
+    setModal(null);
+    router.push("/mockups");
+  };
   const closeModal = useCallback(() => setModal(null), []);
-  const viewOnly = session.status === "expired";
-  const showEnded = useCallback(() => setModal("used"), []);
-  useBlockAdds(inApp && viewOnly, showEnded);
 
-  const left = active && expiresAt !== undefined && now ? expiresAt - now : 0;
-
-  /* ------------------------------ demo workspace: mockup products page ---- */
-  if (inApp && (active || viewOnly)) {
-    const low = left < 5 * 60 * 1000;
-    return (
-      <>
-        <HomePage />
-        <div className={`fixed bottom-3 right-3 z-50 flex items-center gap-2 rounded-full py-1.5 pl-3 pr-1.5 text-xs font-semibold text-white shadow-lg ${low || viewOnly ? "bg-[#ff7a00]" : "bg-[#0b1f4d]"}`}>
-          <Clock className="size-3.5" aria-hidden="true" />
-          <span aria-live="off" className="tabular-nums">{viewOnly ? "Demo ended · view only" : `Demo · ${formatLeft(left)} left`}</span>
-          <button type="button" onClick={() => setInApp(false)} className="rounded-full bg-white/20 px-3 py-1 hover:bg-white/30">Website</button>
-        </div>
-        {modal && <DemoModal mode={modal} onClose={closeModal} onStarted={onStarted} onUsed={onUsed} />}
-      </>
-    );
-  }
-
-  const demoLabel = active ? "Open Demo" : viewOnly ? "View Demo" : "Try Demo";
+const demoLabel = active ? "Open Demo" : viewOnly ? "View Demo" : "Try Demo";
 
   return (
     <div className="min-h-screen bg-[#f8faff] font-sans text-[#0b1f4d]">
