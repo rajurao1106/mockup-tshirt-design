@@ -76,8 +76,8 @@ let queue: Promise<unknown> = Promise.resolve();
 const LOCAL_FILE = path.join(process.cwd(), ".data", "demo-leads.json");
 
 async function upstash(commands: unknown[][]) {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
   if (!url || !token) return null;
   const res = await fetch(`${url}/pipeline`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(commands), cache: "no-store" });
   if (!res.ok) throw new Error(`Upstash ${res.status}`);

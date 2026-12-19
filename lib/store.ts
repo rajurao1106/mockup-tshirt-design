@@ -9,12 +9,15 @@ type LocalDb = { kv: Record<string, string>; h: Record<string, Record<string, st
 const FILE = path.join(process.cwd(), ".data", "store.json");
 let queue: Promise<unknown> = Promise.resolve();
 
-const redisConfigured = () => Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
+// Vercel ka Upstash integration KV_REST_API_* naam se variables banata hai; dono naam chalte hain
+const REDIS_URL = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
+const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
+const redisConfigured = () => Boolean(REDIS_URL && REDIS_TOKEN);
 
 async function redis(commands: Cmd[]) {
-  const res = await fetch(`${process.env.UPSTASH_REDIS_REST_URL}/pipeline`, {
+  const res = await fetch(`${REDIS_URL}/pipeline`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}` },
+    headers: { Authorization: `Bearer ${REDIS_TOKEN}` },
     body: JSON.stringify(commands),
     cache: "no-store",
   });
@@ -27,7 +30,7 @@ async function redis(commands: Cmd[]) {
 
 function assertStorage() {
   if (!redisConfigured() && process.env.NODE_ENV === "production") {
-    throw new Error("Storage is not configured: set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN.");
+    throw new Error("Storage is not configured: set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN (or KV_REST_API_URL and KV_REST_API_TOKEN).");
   }
 }
 

@@ -6,8 +6,8 @@ export function clientIp(request: Request) {
 }
 
 export async function rateLimit(key: string, limit: number, windowSeconds: number) {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
   if (url && token) {
     try {
       const res = await fetch(`${url}/pipeline`, {
