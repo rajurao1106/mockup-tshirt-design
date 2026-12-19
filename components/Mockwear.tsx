@@ -5,7 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { ArrowLeft, Download, LoaderCircle, MessageCircle, RotateCcw, Sparkles, Upload, X } from "lucide-react";
 import { CW, createEngine, SIDES, ZONES, type Engine, type EngineEvents, type OriginalArtwork, type SelInfo, type Side } from "@/lib/engine";
-import { DESIGN_CATEGORIES, type CatalogDesign } from "@/lib/designCatalog";
+import type { CatalogDesign } from "@/lib/designCatalog";
 import { TEMPLATE_PRODUCT, useTemplate } from "@/lib/templateBus";
 import { deleteSavedDesign, listSavedDesigns, loadDesign, saveDesign, type SavedDesignSummary } from "@/lib/savedDesigns";
 import { Icon, type IconName } from "./icons";
@@ -864,9 +864,12 @@ export default function Mockwear({
       || (catalogCategory === "Trending" ? design.popular : design.category === catalogCategory);
     return matchesCategory && design.title.toLowerCase().includes(catalogSearch.trim().toLowerCase());
   });
-  const availableCategories = DESIGN_CATEGORIES.filter((category) =>
-    catalog.some((design) => design.category === category),
-  );
+  // sirf is shirt type ke designs ke styles (admin ke naye styles bhi aa jayenge)
+  const availableCategories = [...new Set(
+    catalog
+      .filter((design) => !design.product || design.product === `tshirt-${shirtType ?? "crew-neck"}`)
+      .map((design) => design.category),
+  )];
   const colorPanelContent = (
     <div className="space-y-2.5">
       <div className="flex flex-wrap gap-2">

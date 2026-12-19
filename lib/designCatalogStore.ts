@@ -1,7 +1,7 @@
 import { get, put } from "@vercel/blob";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { CatalogDesign } from "./designCatalog";
+import { DESIGN_GROUPS, type CatalogDesign, type StyleLists } from "./designCatalog";
 
 const CATALOG_BLOB_PATH = "catalog/designs.json";
 
@@ -46,6 +46,50 @@ export async function writeDesignCatalog(designs: CatalogDesign[]): Promise<void
 
   ensureBlobCredentials();
   await put(CATALOG_BLOB_PATH, content, {
+    access: "public",
+    addRandomSuffix: false,
+    allowOverwrite: true,
+    cacheControlMaxAge: 60,
+    contentType: "application/json",
+  });
+}
+
+// ---------------------------------------------------------------- design style lists
+const STYLES_BLOB_PATH = "catalog/styles.json";
+
+function parseStyleLists(content: string): StyleLists {
+  const raw: unknown = JSON.parse(content);
+  const lists: StyleLists = {};
+  if (!raw || typeof raw !== "object") return lists;
+  for (const group of DESIGN_GROUPS) {
+    const value = (raw as Record<string, unknown>)[group];
+    if (Array.isArray(value)) lists[group] = value.filter((item): item is string => typeof item === "string");
+  }
+  return lists;
+}
+
+export async function readStyleLists(): Promise<StyleLists> {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+    try {
+      return parseStyleLists(await readFile(path.join(process.cwd(), "data", "styles.json"), "utf8"));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+      throw error;
+    }
+  }
+  const blob = await get(STYLES_BLOB_PATH, { access: "public" });
+  if (!blob || blob.statusCode !== 200 || !blob.stream) return {};
+  return parseStyleLists(await new Response(blob.stream).text());
+}
+
+export async function writeStyleLists(lists: StyleLists): Promise<void> {
+  const content = JSON.stringify(lists, null, 2);
+  if (!usesBlobStorage()) {
+    await writeFile(path.join(process.cwd(), "data", "styles.json"), content, "utf8");
+    return;
+  }
+  ensureBlobCredentials();
+  await put(STYLES_BLOB_PATH, content, {
     access: "public",
     addRandomSuffix: false,
     allowOverwrite: true,

@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { DESIGN_CATEGORIES, type CatalogDesign } from "@/lib/designCatalog";
+import { Check, Pencil, Trash2, X } from "lucide-react";
+import { DEFAULT_STYLES, FALLBACK_STYLE, MAX_STYLE_LENGTH, designGroupOf, nextDesignTitle, stylesFor, type CatalogDesign, type StyleLists } from "@/lib/designCatalog";
 import { SHIRT_TYPES } from "./shirtTypes";
 import { FLAG_TYPES } from "./flagTypes";
 
@@ -29,7 +30,12 @@ export default function AdminDashboard() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [title, setTitle] = useState("");
-  const [category, setCategory] = useState<string>(DESIGN_CATEGORIES[0]);
+  const [category, setCategory] = useState<string>(DEFAULT_STYLES.tshirt[0]);
+  const [newStyle, setNewStyle] = useState("");
+  const [styles, setStyles] = useState<StyleLists>({});
+  const [renaming, setRenaming] = useState(false);
+  const [renameValue, setRenameValue] = useState("");
+  const [styleBusy, setStyleBusy] = useState(false);
   const [popular, setPopular] = useState(false);
   const [product, setProduct] = useState(PRODUCTS[0].id);
   const [file, setFile] = useState<File | null>(null);
@@ -47,6 +53,12 @@ export default function AdminDashboard() {
     setDesigns(result.designs ?? []);
   };
 
+  const loadStyles = async () => {
+    const response = await fetch("/api/admin/styles", { cache: "no-store" });
+    const result = await response.json() as { styles?: StyleLists; error?: string };
+    if (response.ok) setStyles(result.styles ?? {});
+  };
+
   useEffect(() => {
     void fetch("/api/admin/session", { cache: "no-store" })
       .then(async (response) => {
@@ -54,6 +66,7 @@ export default function AdminDashboard() {
         if (result.authenticated) {
           setAuthenticated(true);
           await loadDesigns();
+          await loadStyles();
         }
       })
       .catch(() => setError("Admin login service is unavailable"))
@@ -75,6 +88,7 @@ export default function AdminDashboard() {
       setAuthenticated(true);
       setPassword("");
       await loadDesigns();
+      await loadStyles();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Login failed");
     } finally {
@@ -96,7 +110,8 @@ export default function AdminDashboard() {
     const form = new FormData();
     if (editingDesignId) form.append("id", editingDesignId);
     form.append("title", title);
-    form.append("category", category);
+    form.append("titleBase", productLabel);
+    form.append("category", newStyle.trim() || category);
     form.append("product", product);
     form.append("popular", String(popular));
     if (file) form.append("file", file);
@@ -114,8 +129,10 @@ export default function AdminDashboard() {
       setTitle("");
       setFile(null);
       setPopular(false);
+    setNewStyle("");
       setEditingDesignId(null);
       formElement.reset();
+      void loadStyles();
       setNotice(isEditing ? "Design updated." : "Design uploaded. Customers can now try it on their shirt.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : (isEditing ? "Update failed" : "Upload failed"));
@@ -130,8 +147,9 @@ export default function AdminDashboard() {
     setDesigns([]);
     setEditingDesignId(null);
     setTitle("");
-    setCategory(DESIGN_CATEGORIES[0]);
+    setCategory(DEFAULT_STYLES[designGroupOf(product)][0]);
     setPopular(false);
+    setNewStyle("");
     setFile(null);
   };
 
@@ -140,6 +158,7 @@ export default function AdminDashboard() {
     setTitle(design.title);
     if (design.product) setProduct(design.product);
     setCategory(design.category);
+    setNewStyle("");
     setPopular(design.popular);
     setFile(null);
     setError("");
@@ -149,11 +168,74 @@ export default function AdminDashboard() {
   const cancelEdit = () => {
     setEditingDesignId(null);
     setTitle("");
-    setCategory(DESIGN_CATEGORIES[0]);
+    setCategory(DEFAULT_STYLES[designGroupOf(product)][0]);
     setPopular(false);
+    setNewStyle("");
     setFile(null);
     setError("");
     setNotice("");
+  };
+
+  const startRename = () => {
+    setRenameValue(category);
+    setRenaming(true);
+    setError("");
+    setNotice("");
+  };
+
+  const submitRename = async () => {
+    setStyleBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/admin/styles", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ group: designGroupOf(product), from: category, to: renameValue }),
+      });
+      const result = await response.json() as { styles?: StyleLists; renamed?: number; error?: string };
+      if (!response.ok || !result.styles) throw new Error(result.error ?? "Style could not be renamed");
+      const finalName = renameValue.trim().replace(/\s+/g, " ");
+      setStyles(result.styles);
+      setCategory(finalName);
+      setRenaming(false);
+      await loadDesigns();
+      setNotice(`Style renamed to "${finalName}"${result.renamed ? ` (${result.renamed} design${result.renamed === 1 ? "" : "s"} updated)` : ""}.`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Style could not be renamed");
+    } finally {
+      setStyleBusy(false);
+    }
+  };
+
+  const deleteStyle = async () => {
+    const group = designGroupOf(product);
+    const used = designs.filter((design) => (design.product ? designGroupOf(design.product) === group : group === "tshirt") && design.category.toLowerCase() === category.toLowerCase()).length;
+    const message = used > 0
+      ? `Delete the "${category}" style? ${used} design${used === 1 ? "" : "s"} will move to "${FALLBACK_STYLE}".`
+      : `Delete the "${category}" style?`;
+    if (!window.confirm(message)) return;
+    setStyleBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/admin/styles", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ group, style: category }),
+      });
+      const result = await response.json() as { styles?: StyleLists; moved?: number; fallback?: string; error?: string };
+      if (!response.ok || !result.styles) throw new Error(result.error ?? "Style could not be deleted");
+      const deleted = category;
+      setStyles(result.styles);
+      setCategory(result.fallback ?? FALLBACK_STYLE);
+      await loadDesigns();
+      setNotice(`Style "${deleted}" deleted${result.moved ? `; ${result.moved} design${result.moved === 1 ? "" : "s"} moved to "${result.fallback}"` : ""}.`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Style could not be deleted");
+    } finally {
+      setStyleBusy(false);
+    }
   };
 
   const deleteDesign = async (design: CatalogDesign) => {
@@ -178,6 +260,15 @@ export default function AdminDashboard() {
       setDeletingDesignId(null);
     }
   };
+
+  const productLabel = (PRODUCTS.find((item) => item.id === product)?.label ?? "Design").replace(/^(T-Shirt|Flag): /, "");
+  const nextTitle = nextDesignTitle(productLabel, product, designs, editingDesignId ?? undefined);
+  const styleOptions = useMemo(() => stylesFor(designGroupOf(product), designs, styles), [product, designs, styles]);
+
+  // category badalne par style list badalti hai: purana style is category me na ho to pehla style chuno
+  useEffect(() => {
+    if (!styleOptions.includes(category)) setCategory(styleOptions[0]);
+  }, [styleOptions, category]);
 
   const shown = designs.filter((d) => d.product === product || (!d.product && product.startsWith("tshirt-")));
 
@@ -247,13 +338,56 @@ export default function AdminDashboard() {
             </label>
             <label className="mt-4 block text-xs font-semibold text-[#b4b7ca]">
               Design name
-              <input className={`${field} mt-1.5`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} placeholder="e.g. Neon tiger" required />
+              <input className={`${field} mt-1.5`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} placeholder={`${nextTitle}`} />
             </label>
-            <label className="mt-4 block text-xs font-semibold text-[#b4b7ca]">
-              Design style
-              <select className={`${field} mt-1.5`} value={category} onChange={(e) => setCategory(e.target.value)}>
-                {DESIGN_CATEGORIES.map((item) => <option key={item}>{item}</option>)}
-              </select>
+            <div className="mt-4">
+              <label htmlFor="design-style" className="block text-xs font-semibold text-[#b4b7ca]">Design style</label>
+              {renaming ? (
+                <div className="mt-1.5 flex items-center gap-2">
+                  <input
+                    id="design-style"
+                    className={`${field} min-w-0 flex-1`}
+                    value={renameValue}
+                    onChange={(e) => setRenameValue(e.target.value)}
+                    maxLength={MAX_STYLE_LENGTH}
+                    autoFocus
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") { e.preventDefault(); void submitRename(); }
+                      if (e.key === "Escape") setRenaming(false);
+                    }}
+                  />
+                  <button type="button" onClick={() => void submitRename()} disabled={styleBusy || !renameValue.trim()} title="Save style name" aria-label="Save style name" className="grid size-11 shrink-0 place-items-center rounded-xl border border-[#34364a] bg-[#11131f] text-green-300 hover:bg-[#171927] disabled:opacity-40">
+                    <Check className="size-4" aria-hidden="true" />
+                  </button>
+                  <button type="button" onClick={() => setRenaming(false)} disabled={styleBusy} title="Cancel" aria-label="Cancel rename" className="grid size-11 shrink-0 place-items-center rounded-xl border border-[#34364a] bg-[#11131f] text-[#b4b7ca] hover:bg-[#171927] disabled:opacity-40">
+                    <X className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : (
+                <div className="mt-1.5 flex items-center gap-2">
+                  <select id="design-style" className={`${field} min-w-0 flex-1`} value={category} onChange={(e) => setCategory(e.target.value)}>
+                    {styleOptions.map((item) => <option key={item}>{item}</option>)}
+                  </select>
+                  <button type="button" onClick={startRename} disabled={styleBusy || busy} title="Rename this style" aria-label="Rename this style" className="grid size-11 shrink-0 place-items-center rounded-xl border border-[#34364a] bg-[#11131f] text-[#b4b7ca] hover:bg-[#171927] hover:text-white disabled:opacity-40">
+                    <Pencil className="size-4" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void deleteStyle()}
+                    disabled={styleBusy || busy || category.toLowerCase() === FALLBACK_STYLE.toLowerCase()}
+                    title={category.toLowerCase() === FALLBACK_STYLE.toLowerCase() ? `"${FALLBACK_STYLE}" cannot be deleted` : "Delete this style"}
+                    aria-label="Delete this style"
+                    className="grid size-11 shrink-0 place-items-center rounded-xl border border-[#34364a] bg-[#11131f] text-[#b4b7ca] hover:bg-[#171927] hover:text-red-300 disabled:opacity-40"
+                  >
+                    <Trash2 className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+            </div>
+            <label className="mt-3 block text-xs font-semibold text-[#b4b7ca]">
+              New design style (optional)
+              <input className={`${field} mt-1.5`} value={newStyle} onChange={(e) => setNewStyle(e.target.value)} maxLength={MAX_STYLE_LENGTH} placeholder="e.g. Festival" />
+              <span className="mt-1 block text-[11px] font-normal text-[#9699af]">Yahan naam likhoge to wahi style use hoga aur is category ki list me judd jayega.</span>
             </label>
             <label className="mt-4 block text-xs font-semibold text-[#b4b7ca]">
               Artwork image{editingDesignId ? " (optional)" : ""}

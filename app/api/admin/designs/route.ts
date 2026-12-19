@@ -2,8 +2,37 @@ import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { ADMIN_COOKIE, isValidAdminSession } from "@/lib/adminAuth";
-import { DESIGN_CATEGORIES, type CatalogDesign } from "@/lib/designCatalog";
-import { readDesignCatalog, writeDesignCatalog } from "@/lib/designCatalogStore";
+import {
+  MAX_STYLE_LENGTH,
+  MAX_TITLE_LENGTH,
+  canonicalStyle,
+  DEFAULT_STYLES,
+  designGroupOf,
+  isValidStyleName,
+  nextDesignTitle,
+  normalizeStyleName,
+  stylesFor,
+  type CatalogDesign,
+  type DesignGroup,
+  type StyleLists,
+} from "@/lib/designCatalog";
+import { readDesignCatalog, readStyleLists, writeDesignCatalog, writeStyleLists } from "@/lib/designCatalogStore";
+
+// Admin ki saved style lists; padh na paye to khali maano (defaults chalenge)
+const loadStyles = () => readStyleLists().catch((): StyleLists => ({}));
+
+// Naya style design ke saath save hota hai, taaki design delete hone par bhi list me rahe
+async function rememberStyle(group: DesignGroup, designs: CatalogDesign[]) {
+  try {
+    const stored = await readStyleLists();
+    const base = stored[group] ?? DEFAULT_STYLES[group];
+    const next = stylesFor(group, designs, stored);
+    if (next.length === base.length && next.every((style, index) => style === base[index])) return;
+    await writeStyleLists({ ...stored, [group]: next });
+  } catch (error) {
+    console.error("Could not remember the design style", error);
+  }
+}
 import { cloudinaryConfigured, uploadDesignImage } from "@/lib/cloudinary";
 
 export async function POST(request: Request) {
@@ -24,7 +53,8 @@ export async function POST(request: Request) {
   }
   const file = form.get("file");
   const title = String(form.get("title") ?? "").trim();
-  const category = String(form.get("category") ?? "");
+  const titleBase = String(form.get("titleBase") ?? "").trim().slice(0, 50);
+  const category = normalizeStyleName(String(form.get("category") ?? ""));
   const product = String(form.get("product") ?? "");
   if (!/^(idcard|lanyard|(tshirt|flex)-[a-z0-9-]+)$/.test(product)) {
     return NextResponse.json({ error: "Choose a product" }, { status: 400 });
@@ -37,11 +67,14 @@ export async function POST(request: Request) {
   if (file.size < 1 || file.size > 5 * 1024 * 1024) {
     return NextResponse.json({ error: "Image size must be under 5 MB" }, { status: 400 });
   }
-  if (!title || title.length > 60) {
-    return NextResponse.json({ error: "Design name must be between 1 and 60 characters" }, { status: 400 });
+  if (title.length > MAX_TITLE_LENGTH) {
+    return NextResponse.json({ error: `Design name can be at most ${MAX_TITLE_LENGTH} characters` }, { status: 400 });
   }
-  if (!DESIGN_CATEGORIES.includes(category as (typeof DESIGN_CATEGORIES)[number])) {
-    return NextResponse.json({ error: "Choose a valid design category" }, { status: 400 });
+  if (!title && !titleBase) {
+    return NextResponse.json({ error: "Enter a design name" }, { status: 400 });
+  }
+  if (!isValidStyleName(category)) {
+    return NextResponse.json({ error: `Design style must be 1-${MAX_STYLE_LENGTH} characters (letters, numbers, spaces, - & ' .)` }, { status: 400 });
   }
 
   let current: CatalogDesign[];
@@ -60,8 +93,8 @@ export async function POST(request: Request) {
 
   const design: CatalogDesign = {
     id: randomUUID(),
-    title,
-    category: category as CatalogDesign["category"],
+    title: title || nextDesignTitle(titleBase, product, current),
+    category: canonicalStyle(designGroupOf(product), category, current, await loadStyles()),
     product,
     imageUrl: uploaded.url,
     popular,
@@ -70,6 +103,7 @@ export async function POST(request: Request) {
 
   try {
     await writeDesignCatalog([design, ...current]);
+    await rememberStyle(designGroupOf(product), [design, ...current]);
   } catch (error) {
     console.error("Could not save uploaded design metadata", error);
     const message = error instanceof Error ? error.message : "catalog could not be saved";
@@ -94,7 +128,8 @@ export async function PATCH(request: Request) {
 
   const id = String(form.get("id") ?? "");
   const title = String(form.get("title") ?? "").trim();
-  const category = String(form.get("category") ?? "");
+  const titleBase = String(form.get("titleBase") ?? "").trim().slice(0, 50);
+  const category = normalizeStyleName(String(form.get("category") ?? ""));
   const product = String(form.get("product") ?? "");
   if (!/^(idcard|lanyard|(tshirt|flex)-[a-z0-9-]+)$/.test(product)) {
     return NextResponse.json({ error: "Choose a product" }, { status: 400 });
@@ -105,11 +140,11 @@ export async function PATCH(request: Request) {
   if (!id) {
     return NextResponse.json({ error: "Design ID is required" }, { status: 400 });
   }
-  if (!title || title.length > 60) {
-    return NextResponse.json({ error: "Design name must be between 1 and 60 characters" }, { status: 400 });
+  if (title.length > MAX_TITLE_LENGTH) {
+    return NextResponse.json({ error: `Design name can be at most ${MAX_TITLE_LENGTH} characters` }, { status: 400 });
   }
-  if (!DESIGN_CATEGORIES.includes(category as (typeof DESIGN_CATEGORIES)[number])) {
-    return NextResponse.json({ error: "Choose a valid design category" }, { status: 400 });
+  if (!isValidStyleName(category)) {
+    return NextResponse.json({ error: `Design style must be 1-${MAX_STYLE_LENGTH} characters (letters, numbers, spaces, - & ' .)` }, { status: 400 });
   }
   if (popular !== "true" && popular !== "false") {
     return NextResponse.json({ error: "Choose whether the design is popular" }, { status: 400 });
@@ -148,10 +183,14 @@ export async function PATCH(request: Request) {
     imageUrl = uploaded.url;
   }
 
+  // naam khali ho: product wahi hai to purana naam rakho, nahi to naye product ke naam + serial se banao
+  const existing = current[index];
+  const finalTitle = title || (existing.product === product ? existing.title : (titleBase ? nextDesignTitle(titleBase, product, current, existing.id) : existing.title));
+
   const design: CatalogDesign = {
-    ...current[index],
-    title,
-    category: category as CatalogDesign["category"],
+    ...existing,
+    title: finalTitle,
+    category: canonicalStyle(designGroupOf(product), category, current, await loadStyles()),
     product,
     popular: popular === "true",
     ...(imageUrl ? { imageUrl } : {}),
@@ -160,6 +199,7 @@ export async function PATCH(request: Request) {
 
   try {
     await writeDesignCatalog(current);
+    await rememberStyle(designGroupOf(product), current);
   } catch (error) {
     console.error("Could not save edited design metadata", error);
     const message = error instanceof Error ? error.message : "Design details could not be saved";
