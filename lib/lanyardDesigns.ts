@@ -286,6 +286,11 @@ export function renderHalf(canvas: HTMLCanvasElement, tpl: Template){
     // admin template strap par repeat hota hai
     const w = Math.max(1, (art.width / art.height) * H);
     for (let x = 0; x < HW; x += w) ctx.drawImage(art, x, 0, w, H);
+    // Uploaded artwork background hai; company name, tagline aur logo uske upar alag layer mein dikhein.
+    const stroke = { c: 'rgba(0,0,0,.55)', w: 1.25 };
+    [[127, 250], [505, 250], [881, 250]].forEach(([x, width]) =>
+      brand(ctx, { x, w: width, color: '#ffffff', stroke, ring: '#1b2a6b' }),
+    );
   } else tpl.draw(ctx, tpl.cur);
   ctx.restore();
 }
