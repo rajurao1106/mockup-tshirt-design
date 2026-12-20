@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Box, Clock, Flag, Gem, Headset, IdCard, Layers, Lock, Medal, Menu, MessageCircle, Shirt, ShieldCheck, Star, X, Zap, CirclePlay } from "lucide-react";
+import { ArrowRight, Box, Clock, Flag, IdCard, Layers, Lock, Medal, Menu, MessageCircle, Shirt, Star, X } from "lucide-react";
 import { ITEMS, Art, type Item } from "./HomePage";
 import DemoModal, { WHATSAPP, type DemoSession } from "./DemoModal";
 import { VIEW_ONLY_KEY } from "./DemoShell";
@@ -80,6 +80,8 @@ const demoLabel = active ? "Open Demo" : viewOnly ? "View Demo" : "Try Demo";
 
   return (
     <div className="min-h-screen bg-[#f8faff] font-sans text-[#0b1f4d]">
+      {/* badi screen / browser zoom-out par poora page (text, spacing, max-width sab rem me hain) proportion me bada ho jata hai */}
+      <style>{`@media (min-width:1440px){html{font-size:clamp(16px,1.11vw,40px)}}`}</style>
       {/* ---------------------------------------------------------- navbar */}
       <header className="sticky top-0 z-40 border-b border-[#e3e9f7] bg-white/85 backdrop-blur-lg">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
@@ -104,7 +106,7 @@ const demoLabel = active ? "Open Demo" : viewOnly ? "View Demo" : "Try Demo";
       </header>
 
       <main id="top">
-        <Hero onTry={tryDemo} active={active} viewOnly={viewOnly} />
+        <Hero />
         <About />
         <Products onTry={tryDemo} />
         <Contact />
@@ -117,62 +119,56 @@ const demoLabel = active ? "Open Demo" : viewOnly ? "View Demo" : "Try Demo";
 }
 
 /* -------------------------------------------------------------------- hero */
-// Images: public/assets/homepage/hero-bg.webp (arcs background) aur public/assets/homepage/merch.webp (transparent merch collection)
-const HERO_FEATURES: { Icon: typeof Gem; a: string; b: string }[] = [
-  { Icon: Gem, a: "Premium", b: "Quality" },
-  { Icon: Zap, a: "Fast", b: "Delivery" },
-  { Icon: Headset, a: "Dedicated", b: "Support" },
-  { Icon: ShieldCheck, a: "Trusted", b: "Brand" },
-];
-
-function Hero({ onTry, active, viewOnly }: { onTry: () => void; active: boolean; viewOnly: boolean }) {
-  const demoText = active ? "Open Demo" : viewOnly ? "View Demo" : "Try Free Demo";
-
+// Image: public/assets/homepage/merch.webp (transparent merch collection) - baaki sab design CSS se hai
+// Desktop: text left, merch right. Mobile / tablet: merch upar, text neeche.
+// Sizes rem me hain, aur badi screen par html font-size scale hota hai (Landing ke upar <style>), isliye big screens par bhi proportion sahi rehta hai.
+function Hero() {
   return (
-    <section className="relative isolate overflow-hidden bg-[#eaf2ff] w-full lg:flex lg:min-h-[clamp(640px,54vw,900px)] lg:items-center">
-      {/* desktop: poori showcase image background hai (merch image me hi hai) */}
-      <Image src="/assets/homepage/hero-showcase.webp" alt="" fill priority sizes="100vw" className="-z-10 hidden object-cover object-right-bottom lg:block" />
+    <section className="relative isolate overflow-hidden bg-gradient-to-br from-white via-[#eef4ff] to-[#d9e8ff]">
+      {/* soft glows */}
+      <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 -left-24 -z-10 size-[22rem] rounded-full bg-[#ff7a00]/10 blur-3xl" />
+      <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-24 -z-10 size-[26rem] rounded-full bg-[#2f86ff]/15 blur-3xl" />
 
-      <div className="mx-auto grid w-full max-w-7xl items-center gap-6 px-4 pb-0 pt-10 sm:px-6 sm:pt-14 lg:min-h-[640px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:gap-4 lg:py-16 xl:min-h-[700px]">
-        <div className="max-w-xl">
-          <span className="inline-flex items-center gap-2 rounded-full border border-[#d6e3fb] bg-white/90 px-4 py-1.5 text-xs font-semibold text-[#1b3a7a] shadow-sm sm:text-sm">
+      <div className="mx-auto grid w-full max-w-7xl grid-cols-[minmax(0,1fr)] items-center gap-6 px-4 py-8 sm:px-6 sm:py-12 lg:min-h-[40rem] lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-10 lg:px-10 lg:py-16 xl:min-h-[44rem]">
+        {/* merch: mobile par upar, desktop par right */}
+        <div className="relative order-1 mx-auto w-full min-w-0 max-w-[30rem] sm:max-w-[36rem] lg:order-2 lg:max-w-none">
+          {/* circle + ring + orange arc (square box, taaki hamesha gol rahe) */}
+          <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[47%] aspect-square w-[88%] -translate-x-1/2 -translate-y-1/2">
+            <div className="absolute inset-0 rounded-full bg-[radial-gradient(circle_at_35%_28%,#ffffff_0%,#d3e5ff_52%,#a8caff_100%)] shadow-[0_30px_80px_rgba(47,134,255,0.25)]" />
+            <div className="absolute inset-[-2%] rounded-full border-[0.8rem] border-[#1f7bff]/35 lg:border-[1.1rem]" />
+            <div className="absolute inset-[-6%] rotate-[24deg] rounded-full border-[0.55rem] border-transparent border-r-[#ff8a00] border-t-[#ff8a00] lg:border-[0.8rem]" />
+          </div>
+          {/* dot pattern */}
+          <div aria-hidden="true" className="pointer-events-none absolute -left-1 top-2 size-20 opacity-70 [background:radial-gradient(#6fa8ff_2px,transparent_2.5px)_0_0/1rem_1rem] lg:size-28" />
+          {/* floor shadow */}
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-[12%] bottom-[1%] h-[5%] rounded-full bg-[#0d2a6b]/25 blur-xl" />
+
+          <Image src="/assets/homepage/merch.webp" alt="SolvitUp branded merchandise: T-shirt, tote bag, cap, mug, notebook, pen, lanyard with ID card and flag" width={1346} height={1085} priority sizes="(min-width: 1024px) 50vw, 92vw" className="relative z-10 h-auto w-full drop-shadow-[0_24px_36px_rgba(13,42,107,0.25)]" />
+        </div>
+
+        {/* text: mobile par neeche, desktop par left */}
+        <div className="order-2 min-w-0 text-center lg:order-1 lg:text-left">
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#d6e3fb] bg-white/90 px-4 py-1.5 text-xs font-semibold text-[#1b3a7a] shadow-sm backdrop-blur sm:text-sm">
             <Star className="size-4 fill-[#ff7a00] text-[#ff7a00]" aria-hidden="true" /> Premium Corporate Merchandise
           </span>
 
-          <h1 className="mt-5 text-[2.9rem] font-black leading-[1.02] tracking-tight text-[#0d2a6b] sm:text-6xl lg:text-[4.4rem] xl:text-[5rem]">
+          <h1 className="mt-4 text-[clamp(2.5rem,11.5vw,3.75rem)] font-black leading-[1.02] tracking-tight text-[#0d2a6b] md:text-6xl lg:mt-5 lg:text-[4.25rem] xl:text-[5rem]">
             Your Brand.
             <span className="block">
-              <span className="text-[#0a63e0]">Every</span>
+              <span className="bg-gradient-to-r from-[#0a63e0] to-[#2f9bff] bg-clip-text text-transparent">Every</span>
               <span className="text-[#ff7a00]">where.</span>
             </span>
           </h1>
 
-          <p className="mt-5 max-w-md text-base font-medium leading-relaxed text-[#1f2f5c] sm:text-lg">
+          <p className="mx-auto mt-4 max-w-[28rem] text-base font-medium leading-relaxed text-[#1f2f5c] sm:text-lg lg:mx-0 lg:mt-5 lg:text-xl">
             Custom merchandise to represent your brand with style and professionalism.
           </p>
 
-          <div className="mt-7 flex flex-wrap gap-3">
-            <a href="#products" className="inline-flex h-12 items-center gap-2 rounded-full bg-gradient-to-b from-[#ff9a1f] to-[#ff6a00] px-7 font-semibold text-white shadow-[0_10px_26px_rgba(255,106,0,0.4)] transition hover:brightness-105 active:scale-[0.98] sm:h-14 sm:px-8">
-              Explore Products <ArrowRight className="size-5" aria-hidden="true" />
+          <div className="mt-6 lg:mt-8">
+            <a href="#products" className="group inline-flex h-12 items-center gap-2 rounded-full bg-gradient-to-b from-[#ff9a1f] to-[#ff6a00] px-7 font-semibold text-white shadow-[0_10px_26px_rgba(255,106,0,0.4)] transition hover:brightness-105 active:scale-[0.98] sm:h-14 sm:px-8 sm:text-lg">
+              Explore Products <ArrowRight className="size-5 transition-transform group-hover:translate-x-1" aria-hidden="true" />
             </a>
-            <button type="button" onClick={onTry} className="inline-flex h-12 items-center gap-2.5 rounded-full border border-[#c9d8f6] bg-white/90 px-6 font-semibold text-[#0d2a6b] shadow-sm transition hover:border-[#0a63e0] active:scale-[0.98] sm:h-14 sm:px-7">
-              <CirclePlay className="size-5 text-[#0a63e0]" aria-hidden="true" /> {demoText}
-            </button>
           </div>
-
-          <ul className="mt-9 grid grid-cols-2 gap-y-4 sm:grid-cols-4 sm:gap-y-0">
-            {HERO_FEATURES.map(({ Icon, a, b }, i) => (
-              <li key={a} className={`flex items-center gap-2.5 sm:px-3 ${i > 0 ? "sm:border-l sm:border-[#c9d8f6]" : "sm:pl-0"}`}>
-                <Icon className="size-6 shrink-0 text-[#0d2a6b]" aria-hidden="true" />
-                <span className="text-xs font-semibold leading-tight text-[#1f2f5c]">{a}<br />{b}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        {/* mobile: image text ke neeche poori width me; desktop par ye cell khali (image background me hai) */}
-        <div className="-mx-4 sm:-mx-6 lg:hidden">
-          <Image src="/assets/homepage/hero-showcase.webp" alt="SolvitUp branded merchandise: T-shirt, tote bag, cap, mug, notebook, pen, lanyard with ID card and flag" width={1693} height={929} priority sizes="100vw" className="h-auto w-full" />
         </div>
       </div>
     </section>
