@@ -30,7 +30,7 @@ export async function POST(request: Request) {
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid request." }, { status: 400 }); }
   try {
     const order = await createOrder({
-      label: body.label, background: body.background, logo: body.logo, signature: body.signature, layout: body.layout, shared: body.shared,
+      label: body.label, background: body.background, logo: body.logo, signature: body.signature, layout: body.layout, shared: body.shared, style: body.style,
       owner: actor.kind === "demo" ? { name: actor.name, mobile: actor.mobile } : {},
     });
     return NextResponse.json({ id: order.id, path: `/s/${order.id}` });

@@ -1,8 +1,9 @@
+import { isSector } from "./sectorFields";
 import { randomBytes } from "node:crypto";
 import { getJSON, getMany, hDel, hGetAll, hSet, sAdd, sMembers, setJSON } from "./store";
 import { saveDataUrl } from "./files";
 import {
-  DEFAULT_LAYOUT, LAYOUT_LIMITS, STATUSES, type LogoLayout, type Order, type OrderStatus, type OrderSummary,
+  BG_KINDS, DEFAULT_LAYOUT, DEFAULT_STYLE, FONT_STACKS, LAYOUT_LIMITS, PART_KEYS, PART_SCALE, STATUSES, type BgKind, type PartAdj, type PartKey, type CardStyle, type FontKey, type LogoLayout, type Order, type OrderStatus, type OrderSummary,
   type OrderWithStudents, type PublicOrder, type Shared, type StoredStudent,
 } from "./idcardTypes";
 
@@ -26,9 +27,60 @@ export const isOrderId = (id: unknown): id is string => typeof id === "string" &
 export function cleanLayout(input: unknown): LogoLayout {
   const v = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   return {
-    x: clamp(v.x, LAYOUT_LIMITS.x, DEFAULT_LAYOUT.x),
+    x: clamp(v.x, v.o === "h" ? [80, 1505] : LAYOUT_LIMITS.x, DEFAULT_LAYOUT.x),
     y: clamp(v.y, LAYOUT_LIMITS.y, DEFAULT_LAYOUT.y),
     r: clamp(v.r, LAYOUT_LIMITS.r, DEFAULT_LAYOUT.r),
+    ...cleanParts(v.parts),
+    ...(v.o === "h" ? { o: "h" as const } : {}),
+    ...(v.square === true ? { square: true } : {}),
+    ...(v.noLogo === true ? { noLogo: true } : {}),
+    ...(isSector(v.sector) ? { sector: v.sector } : {}),
+  };
+}
+
+function cleanParts(input: unknown): { parts?: Partial<Record<PartKey, PartAdj>> } {
+  if (!input || typeof input !== "object") return {};
+  const src = input as Record<string, unknown>;
+  const parts: Partial<Record<PartKey, PartAdj>> = {};
+  for (const key of PART_KEYS) {
+    const p = src[key];
+    if (!p || typeof p !== "object") continue;
+    const v = p as Record<string, unknown>;
+    const num = (n: unknown, min: number, max: number, fb: number) => (typeof n === "number" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fb);
+    const adj: PartAdj = { dx: Math.round(num(v.dx, -1000, 1000, 0)), dy: Math.round(num(v.dy, -1600, 1600, 0)), s: Math.round(num(v.s, PART_SCALE[0], PART_SCALE[1], 1) * 100) / 100 };
+    if (typeof v.color === "string" && /^#[0-9a-fA-F]{6}$/.test(v.color)) adj.color = v.color;
+    if (v.hidden === true) adj.hidden = true;
+    if (v.locked === true) adj.locked = true;
+    const rot = Math.round(num(v.rot, -180, 180, 0));
+    if (rot) adj.rot = rot;
+    if (typeof v.radius === "number" && Number.isFinite(v.radius)) adj.radius = Math.round(num(v.radius, 0, 100, 0));
+    parts[key] = adj;
+  }
+  return Object.keys(parts).length ? { parts } : {};
+}
+
+const hex = (value: unknown, fallback: string) => (typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback);
+const flag = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
+
+export function cleanStyle(input: unknown): CardStyle {
+  const v = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const font = typeof v.font === "string" && v.font in FONT_STACKS ? (v.font as FontKey) : DEFAULT_STYLE.font;
+  const scale = typeof v.headingScale === "number" && Number.isFinite(v.headingScale) ? Math.min(1.2, Math.max(0.6, v.headingScale)) : DEFAULT_STYLE.headingScale;
+  const bg = typeof v.bg === "string" && (BG_KINDS as readonly string[]).includes(v.bg) ? (v.bg as BgKind) : "wave";
+  const cardBg = hex(v.cardBg, "#ffffff");
+  return {
+    ...(bg !== "wave" ? { bg } : {}),
+    ...(cardBg.toLowerCase() !== "#ffffff" ? { cardBg } : {}),
+    primary: hex(v.primary, DEFAULT_STYLE.primary),
+    secondary: hex(v.secondary, DEFAULT_STYLE.secondary),
+    heading: hex(v.heading, DEFAULT_STYLE.heading),
+    nameColor: hex(v.nameColor, DEFAULT_STYLE.nameColor),
+    text: hex(v.text, DEFAULT_STYLE.text),
+    font,
+    bold: flag(v.bold, DEFAULT_STYLE.bold),
+    italic: flag(v.italic, DEFAULT_STYLE.italic),
+    uppercase: flag(v.uppercase, DEFAULT_STYLE.uppercase),
+    headingScale: Math.round(scale * 100) / 100,
   };
 }
 
@@ -43,7 +95,7 @@ export function cleanShared(input: unknown, fallback?: Shared): Shared {
 
 export async function createOrder(input: {
   label: unknown; owner: { name?: string; mobile?: string };
-  background?: unknown; logo?: unknown; signature?: unknown; layout?: unknown; shared?: unknown;
+  background?: unknown; logo?: unknown; signature?: unknown; layout?: unknown; shared?: unknown; style?: unknown;
 }): Promise<Order> {
   const id = randomBytes(16).toString("base64url");
   const now = Date.now();
@@ -61,7 +113,7 @@ export async function createOrder(input: {
     createdAt: now,
     updatedAt: now,
     status: "awaiting",
-    template: { backgroundUrl, logoUrl, signatureUrl, layout: cleanLayout(input.layout) },
+    template: { backgroundUrl, logoUrl, signatureUrl, layout: cleanLayout(input.layout), style: cleanStyle(input.style) },
     common: { ...shared, logoUrl: null, signatureUrl: null },
   };
   await setJSON(orderKey(id), order);

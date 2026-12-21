@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Clock } from "lucide-react";
 import DemoModal from "./DemoModal";
@@ -65,6 +65,7 @@ function formatLeft(ms: number) {
 // countdown pill aur view-only mode. Demo shuru nahi hai to homepage par bhej deta hai.
 export default function DemoShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const hidePill = (usePathname() ?? "").startsWith("/mockups/organization"); // ID card workspace par timer pill nahi dikhti
   const [session, setSession] = useState<State>({ status: "loading" });
   const [ended, setEnded] = useState(false);
   const [now, setNow] = useState(0);
@@ -119,11 +120,11 @@ export default function DemoShell({ children }: { children: React.ReactNode }) {
   return (
     <>
       {children}
-      <div className={`fixed bottom-3 right-3 z-50 flex items-center gap-2 rounded-full py-1.5 pl-3 pr-1.5 text-xs font-semibold text-white shadow-lg ${low || viewOnly ? "bg-[#ff7a00]" : "bg-[#0b1f4d]"}`}>
+      {!hidePill && <div className={`fixed bottom-3 right-3 z-50 flex items-center gap-2 rounded-full py-1.5 pl-3 pr-1.5 text-xs font-semibold text-white shadow-lg ${low || viewOnly ? "bg-[#ff7a00]" : "bg-[#0b1f4d]"}`}>
         <Clock className="size-3.5" aria-hidden="true" />
         <span aria-live="off" className="tabular-nums">{viewOnly ? "Demo ended · view only" : `Demo · ${formatLeft(left)} left`}</span>
         <Link href="/" className="rounded-full bg-white/20 px-3 py-1 hover:bg-white/30">Website</Link>
-      </div>
+      </div>}
       {ended && <DemoModal mode="used" onClose={closeEnded} onStarted={closeEnded} onUsed={closeEnded} />}
     </>
   );

@@ -5,6 +5,8 @@ import Link from "next/link";
 import { notFound, useRouter } from "next/navigation";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { ArrowRight, Bell, Flag, Headphones, Heart, House, IdCard, LayoutGrid, List, Medal, Moon, Search, Shirt } from "lucide-react";
+import { ORG_TYPES } from "@/lib/orgTypes";
+import { ORG_ICONS } from "./orgIcons";
 import { SHIRT_TYPES, ShirtTypeIcon, type ShirtTypeId } from "./shirtTypes";
 import { FLAG_TYPES, type FlagTypeId } from "./flagTypes";
 import TemplatePicker from "./TemplatePicker";
@@ -62,6 +64,9 @@ const editorHref = (key: string) => `/mockups/editor/${key}`;
 
 type SortId = "popular" | "az" | "za";
 
+// ID Cards category me ye 8 organization types grid cards ki tarah dikhte hain
+const ORGANIZATIONS = ORG_TYPES.map((o) => ({ ...o, Icon: ORG_ICONS[o.id] }));
+
 /* ------------------------------------------------------- saved settings */
 // localStorage wali values: theme aur favourites, refresh ke baad bhi rehti hain
 const memory = new Map<string, string>();
@@ -109,6 +114,8 @@ export default function HomePage({ categorySlug, itemKey }: { categorySlug?: str
     return out;
   }, [category, query, sort]);
 
+  const orgs = useMemo(() => ORGANIZATIONS.filter((o) => o.label.toLowerCase().includes(query.trim().toLowerCase())), [query]);
+
   if ((categorySlug && !SLUG_CAT.has(categorySlug)) || (itemKey && !openItem)) notFound();
 
   if (openItem) {
@@ -124,6 +131,7 @@ export default function HomePage({ categorySlug, itemKey }: { categorySlug?: str
   const toggleFav = (key: string) => write("favourites", (favs.includes(key) ? favs.filter((k) => k !== key) : [...favs, key]).join(","));
   const count = (id: CatId) => ITEMS.filter((it) => id === "all" || it.kind === id).length;
   const grid = layout === "grid";
+  const isIdCards = category === "idcard";
 
   return (
     <div className={`${dark ? DARK : LIGHT} min-h-screen bg-[var(--bg)] font-sans text-[var(--text)] lg:grid lg:grid-cols-[260px_minmax(0,1fr)]`}>
@@ -175,23 +183,25 @@ export default function HomePage({ categorySlug, itemKey }: { categorySlug?: str
         </div>
 
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex max-w-full gap-3 overflow-x-auto">
-            {CATEGORIES.map(({ id, label, Icon }) => (
-              <Link key={id} href={catHref(id)} aria-current={category === id ? "page" : undefined}
-                className={`flex shrink-0 items-center gap-2.5 rounded-full px-5 py-3 font-medium ${category === id ? "bg-[#0b3285] text-white" : BOX}`}>
-                <Icon className="size-5" aria-hidden="true" /> {label}
-              </Link>
+          <div className="flex max-w-full flex-wrap gap-3">
+            {!isIdCards && CATEGORIES.map(({ id, label, Icon }) => (
+                <Link key={id} href={catHref(id)} aria-current={category === id ? "page" : undefined}
+                  className={`flex shrink-0 items-center gap-2.5 rounded-full px-5 py-3 font-medium ${category === id ? "bg-[#0b3285] text-white" : BOX}`}>
+                  <Icon className="size-5" aria-hidden="true" /> {label}
+                </Link>
             ))}
           </div>
-          <div className="flex items-center gap-3">
-            <label className={`${BOX} flex h-12 items-center gap-2 rounded-full px-5`}>
-              Sort by:
-              <select value={sort} onChange={(e) => setSort(e.target.value as SortId)} className="bg-[var(--panel)] outline-none">
-                <option value="popular">Popular</option>
-                <option value="az">Name (A–Z)</option>
-                <option value="za">Name (Z–A)</option>
-              </select>
-            </label>
+          <div className="ml-auto flex items-center gap-3">
+            {!isIdCards && (
+              <label className={`${BOX} flex h-12 items-center gap-2 rounded-full px-5`}>
+                Sort by:
+                <select value={sort} onChange={(e) => setSort(e.target.value as SortId)} className="bg-[var(--panel)] outline-none">
+                  <option value="popular">Popular</option>
+                  <option value="az">Name (A–Z)</option>
+                  <option value="za">Name (Z–A)</option>
+                </select>
+              </label>
+            )}
             <div className={`${BOX} flex gap-1 rounded-2xl p-1`}>
               {([["grid", LayoutGrid], ["list", List]] as const).map(([id, Icon]) => (
                 <button key={id} type="button" aria-label={`${id} view`} aria-pressed={layout === id} onClick={() => setLayout(id)}
@@ -201,8 +211,21 @@ export default function HomePage({ categorySlug, itemKey }: { categorySlug?: str
           </div>
         </div>
 
-        <ul className={grid ? "grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5" : "space-y-3"}>
-          {list.map((item) => {
+        <ul className={grid ? `grid grid-cols-2 gap-4 md:grid-cols-3 ${isIdCards ? "xl:grid-cols-4" : "xl:grid-cols-5"}` : "space-y-3"}>
+          {isIdCards && orgs.map(({ id, label, Icon }) => (
+            <li key={id} className={`${BOX} relative rounded-3xl shadow-[0_6px_22px_rgba(37,99,235,0.09)] transition hover:border-[#0a63e0]`}>
+              <Link href={`/mockups/organization/${id}`} aria-label={`Open ${label} ID cards`} className={`flex w-full text-left ${grid ? "h-full flex-col p-4" : "items-center gap-4 p-3"}`}>
+                <span className={`grid place-items-center ${grid ? "aspect-square w-full" : "size-20 shrink-0"}`}>
+                  <span className="grid size-[55%] min-h-14 min-w-14 place-items-center rounded-3xl bg-[var(--soft)] text-[#2f7df4]"><Icon className="size-1/2" aria-hidden="true" /></span>
+                </span>
+                <span className={`flex items-center justify-between gap-2 ${grid ? "mt-auto pt-2" : "flex-1"}`}>
+                  <span><b className="block text-[15px] leading-snug">{label}</b><span className="text-sm text-[var(--muted)]">ID Cards</span></span>
+                  <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#ff8a00] text-white"><ArrowRight className="size-5" aria-hidden="true" /></span>
+                </span>
+              </Link>
+            </li>
+          ))}
+          {!isIdCards && list.map((item) => {
             const fav = favs.includes(item.key);
             return (
               <li key={item.key} className={`${BOX} relative rounded-3xl shadow-[0_6px_22px_rgba(37,99,235,0.09)] transition hover:border-[#0a63e0]`}>
@@ -221,7 +244,7 @@ export default function HomePage({ categorySlug, itemKey }: { categorySlug?: str
             );
           })}
         </ul>
-        {list.length === 0 && <p className="py-20 text-center text-[var(--muted)]">Koi product nahi mila. Search ya category badal kar dekhein.</p>}
+        {(isIdCards ? orgs.length === 0 : list.length === 0) && <p className="py-20 text-center text-[var(--muted)]">Koi product nahi mila. Search ya category badal kar dekhein.</p>}
       </main>
     </div>
   );

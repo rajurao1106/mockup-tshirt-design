@@ -40,7 +40,7 @@ export async function compressImage(source: string, maxWidth: number, maxHeight:
 
 export const photoForUpload = (source: string) => compressImage(source, 640, 860, "image/jpeg", 0.82);
 export const logoForUpload = (source: string) => compressImage(source, 500, 500, "image/png");
-export const backgroundForUpload = (source: string) => compressImage(source, 1000, 1585, "image/jpeg", 0.9);
+export const backgroundForUpload = (source: string, horizontal = false) => compressImage(source, horizontal ? 1585 : 1000, horizontal ? 1000 : 1585, "image/jpeg", 0.9);
 
 /* ---- printer (designer) ---- */
 export const createOrder = (payload: Record<string, unknown>) => call<{ id: string; path: string }>("/api/idcard/orders", json(payload));

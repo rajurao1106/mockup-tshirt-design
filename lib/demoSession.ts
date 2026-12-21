@@ -5,7 +5,8 @@ import path from "node:path";
 // 2 din ka demo session. Cookie signed hoti hai, aur mobile number server par "used" mark hota hai,
 // taaki cookie delete karke ya dobara naam daal kar demo baar baar na chalaya ja sake.
 export const DEMO_COOKIE = "mockup_demo";
-export const DEMO_DURATION_MS = 2 * 24 * 60 * 60 * 1000;
+export const DEMO_DURATION_MS =
+  (process.env.NODE_ENV === "production" ? 2 : 365) * 24 * 60 * 60 * 1000;
 export const DEMO_COOKIE_MAX_AGE = 60 * 60 * 24 * 365; // expiry ke baad bhi cookie rakhte hain, taaki "already used" pata chale
 
 export type DemoLead = { name: string; mobile: string; startedAt: number; expiresAt: number };
