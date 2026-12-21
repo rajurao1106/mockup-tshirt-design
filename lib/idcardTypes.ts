@@ -1,4 +1,5 @@
 // Server aur browser dono is file ko use karte hain (koi node import nahi)
+import type { Extra } from "./orgRender";
 export type Shared = { school: string; place: string; session: string };
 // Card ke har element (text, photo, signature...) ko move / resize / hide karne ke liye
 export const PART_KEYS = ["session", "school", "place", "photo", "name", "class", "father", "mother", "dob", "mobile", "address", "signature", "phone"] as const;
@@ -12,7 +13,7 @@ export const PART_LABEL: Record<PartKey, string> = {
 export type PartAdj = { dx: number; dy: number; s: number; rot?: number; color?: string; hidden?: boolean; locked?: boolean; radius?: number };
 export type PartBounds = Partial<Record<PartKey, { x: number; y: number; w: number; h: number }>>;
 export const PART_SCALE = [0.4, 3] as const;
-export type LogoLayout = { x: number; y: number; r: number; sector?: string; o?: "h"; noLogo?: boolean; square?: boolean; parts?: Partial<Record<PartKey, PartAdj>> };
+export type LogoLayout = { x: number; y: number; r: number; sector?: string; o?: "h"; noLogo?: boolean; square?: boolean; fixedSchool?: boolean; parts?: Partial<Record<PartKey, PartAdj>> };
 export const DEFAULT_LAYOUT: LogoLayout = { x: 190, y: 172, r: 78 };
 export const DEFAULT_LAYOUT_H: LogoLayout = { x: 130, y: 130, r: 72, o: "h" };
 export const sizeOf = (o?: "h") => (o === "h" ? { W: 1585, H: 1000 } : { W: 1000, H: 1585 });
@@ -76,10 +77,13 @@ export type StoredStudent = {
   mobile: string;
   address: string;
   photoUrl: string | null;
+  signatureUrl?: string | null; // student ka apna sign
+  custom?: Record<string, string>; // template ke "Each student" input fields: { fieldId: text ya photo URL }
   updatedAt: number;
 };
 
 export type Order = {
+  studentToken?: string;
   id: string;
   label: string;
   ownerName?: string;
@@ -89,8 +93,8 @@ export type Order = {
   submittedAt?: number;
   editedAfterSubmitAt?: number; // school ne submit ke baad kuch badla
   status: OrderStatus;
-  template: { backgroundUrl: string | null; logoUrl: string | null; signatureUrl: string | null; layout: LogoLayout; style?: CardStyle };
-  common: Shared & { logoUrl: string | null; signatureUrl: string | null };
+  template: { backgroundUrl: string | null; logoUrl: string | null; signatureUrl: string | null; layout: LogoLayout; style?: CardStyle; fields?: Extra[] };
+  common: Shared & { logoUrl: string | null; signatureUrl: string | null; custom?: Record<string, string> }; // custom: "School (once)" input fields
 };
 
 export type OrderWithStudents = Order & { students: StoredStudent[] };

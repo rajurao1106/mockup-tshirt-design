@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import {
-  OrderError, deleteStudent, getOrderWithStudents, isOrderId, saveStudent, setCommonImage, submitOrder, toPublic,
+  OrderError, deleteStudent, getOrderWithStudents, isOrderId, saveStudent, setCommonCustom, setCommonImage, submitOrder, toPublic,
 } from "@/lib/idcardOrders";
+import { studentLinkToken } from "@/lib/idcardStudentLink";
 import { clientIp, rateLimit } from "@/lib/rateLimit";
 
 // School ka link: login nahi chahiye, token hi chaabi hai (unguessable). Submit ke baad sab lock.
@@ -34,7 +35,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   try {
     switch (body.action) {
       case "saveStudent": {
-        const student = await saveStudent(token, (body.student ?? {}) as Record<string, unknown>, body.photo, body.shared);
+        const student = await saveStudent(token, (body.student ?? {}) as Record<string, unknown>, body.photo, body.shared, body.customPhotos, body.commonCustom);
         return NextResponse.json({ student });
       }
       case "deleteStudent":
@@ -42,6 +43,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
         return NextResponse.json({ ok: true });
       case "setImage":
         return NextResponse.json({ url: await setCommonImage(token, body.kind, body.data) });
+      case "setCustom":
+        return NextResponse.json({ value: await setCommonCustom(token, body.fieldId, body.value) });
+      case "studentLink":
+        return NextResponse.json({ path: `/j/${await studentLinkToken(token)}` });
       case "submit":
         await submitOrder(token);
         return NextResponse.json({ ok: true });

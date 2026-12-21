@@ -2,12 +2,12 @@
 
 import { useTemplate } from "@/lib/templateBus";
 import type { Template } from "@/lib/orgStore";
-import { FONT as EXTRA_FONT, bakeBackground, drawExtras, textHeight, type Extra } from "@/lib/orgRender";
+import { FONT as EXTRA_FONT, PHOTO_PLACEHOLDER, bakeBackground, drawExtras, drawFields, fixedOf, inputsOf, textHeight, type Extra, type InputSpec } from "@/lib/orgRender";
 import { TemplatePanel, templatesFor, useCatalog } from "./TemplatePicker";
 
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, createContext, useContext } from "react";
 import * as THREE from "three";
-import { MousePointer2, Redo2, Ruler, Undo2, Unlock, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bold, Box, ChevronDown, Eye, EyeOff, Layers, Paintbrush, Type as TypeIcon, ClipboardList, Copy, Download, FileSpreadsheet, ImagePlus, Italic, LayoutTemplate, Loader2, Lock, MessageCircle, Palette, Printer, RectangleVertical, RefreshCw, RotateCcw, Save, Search, Send, Trash2, Upload, Users, ZoomIn, ZoomOut } from "lucide-react";
+import { MousePointer2, Redo2, Ruler, Undo2, Unlock, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bold, Box, ChevronDown, Eye, EyeOff, Layers, Paintbrush, Type as TypeIcon, ClipboardList, Copy, Download, FileSpreadsheet, ImagePlus, Italic, LayoutTemplate, Link2, Loader2, Lock, MessageCircle, Palette, Printer, RectangleVertical, RefreshCw, RotateCcw, Save, Search, Send, Trash2, Upload, Users, ZoomIn, ZoomOut } from "lucide-react";
 import { BG_KINDS, BG_LABEL, DEFAULT_LAYOUT, DEFAULT_LAYOUT_H, PART_KEYS as ALL_PARTS, sizeOf, DEFAULT_STYLE, FONT_LABEL, FONT_STACKS, LAYOUT_LIMITS, PART_KEYS, PART_LABEL, PART_SCALE, STATUSES, STATUS_LABEL, type CardStyle, type FontKey, type LogoLayout, type PartAdj, type PartBounds, type PartKey, type OrderStatus, type OrderSummary, type OrderWithStudents, type PublicOrder, type StoredStudent } from "@/lib/idcardTypes";
 import QRCode from "qrcode";
 import { FIELD_KEYS, SECTORS, isSector, sectorOf, type FieldKey } from "@/lib/sectorFields";
@@ -58,14 +58,14 @@ const CARD_HEIGHT = Math.round((CARD_WIDTH * CARD_MM_HEIGHT) / CARD_MM_WIDTH); /
 
 type SharedKey = "school" | "place" | "session";
 type StudentKey = Exclude<keyof CardDetails, SharedKey>;
-type Student = Record<StudentKey, string> & { id: string; photoKey: string; photo: string | null; sigKey: string; saved?: boolean };
+type Student = Record<StudentKey, string> & { id: string; photoKey: string; photo: string | null; sigKey: string; saved?: boolean; custom: Record<string, string> }; // custom: template ke input fields { fieldId: value }
 type Shared = Record<SharedKey, string>;
 
 const sharedKeys: SharedKey[] = ["school", "place", "session"];
 
 // School ke form mein fields khaali shuru hoti hain (placeholder dikhta hai), taaki "Father name" jaisa text save/print na ho
 const blankSchoolStudent = (): Student => ({
-  id: "", name: "", className: "", father: "", mother: "", dob: "", mobile: "", address: "", photoKey: "", photo: null, sigKey: "",
+  id: "", name: "", className: "", father: "", mother: "", dob: "", mobile: "", address: "", photoKey: "", photo: null, sigKey: "", custom: {},
 });
 
 const blankStudent = (): Student => ({
@@ -80,6 +80,7 @@ const blankStudent = (): Student => ({
   photoKey: "",
   photo: null,
   sigKey: "",
+  custom: {},
 });
 
 // Excel column names (any of these headings work, case/space/symbols ignored)
@@ -98,6 +99,8 @@ const columnAliases: Record<string, string[]> = {
   session: ["session", "year", "academicyear"],
 };
 
+const BASE_COLUMNS = new Set(Object.values(columnAliases).flat()); // input field ka label in naamon se nahi takrana chahiye
+
 // dusre sectors ke Excel headings (Employee ID, Department...) bhi padhe jayein
 Object.values(SECTORS).forEach(({ labels }) => FIELD_KEYS.forEach((k) => {
   const alias = labels[k].toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -106,7 +109,25 @@ Object.values(SECTORS).forEach(({ labels }) => FIELD_KEYS.forEach((k) => {
 
 const normKey = (value: unknown) => String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
-function parseRows(rows: Record<string, unknown>[]) {
+// manual design (custom input fields) mein built-in field tabhi chahiye jab woh card par dikh raha ho
+function builtInShown(key: string, layout: LogoLayout, manual: boolean) {
+  if (key === "school" && layout.fixedSchool) return false; // admin ne school name fix kar diya, form mein nahi poochhte
+  if (!manual) return true;
+  if (key === "school" || key === "place" || key === "name") return false; // manual design mein ye teen kabhi nahi
+  const parts = (key === "className" ? ["class"] : key === "mobile" ? ["mobile", "phone"] : [key]) as PartKey[];
+  return parts.some((p) => !layout.parts?.[p]?.hidden);
+}
+
+// name field form mein na ho to student ka naam custom fields se lete hain (list aur server ko naam chahiye)
+function nameFromFields(custom: Record<string, string> | undefined, fields: Extra[]) {
+  const texts = fields.filter((f) => f.input?.kind !== "photo" && f.input?.scope !== "school");
+  const named = texts.find((f) => /name|naam/i.test(f.input?.label ?? "") && !/father|mother|pita|mata|school/i.test(f.input?.label ?? ""));
+  const field = named && custom?.[named.id]?.trim() ? named : texts.find((f) => custom?.[f.id]?.trim());
+  return field ? custom?.[field.id]?.trim() ?? "" : "";
+}
+
+function parseRows(rows: Record<string, unknown>[], fields: Extra[] = []) {
+  const own = new Set(fields.map((f) => normKey(f.input?.label))); // custom columns built-in fields mein nahi ghusne chahiye
   const students: Student[] = [];
   const shared: Partial<Shared> = {};
   const batch = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -114,16 +135,19 @@ function parseRows(rows: Record<string, unknown>[]) {
     const values: Record<string, string> = {};
     Object.entries(row).forEach(([heading, value]) => { values[normKey(heading)] = String(value ?? "").trim(); });
     const pick = (field: string) => {
-      for (const alias of columnAliases[field]) if (values[alias]) return values[alias];
+      for (const alias of columnAliases[field]) if (!own.has(alias) && values[alias]) return values[alias];
       return "";
     };
-    const name = pick("name");
-    if (!name) return;
     sharedKeys.forEach((key) => {
       const value = pick(key);
       if (value && !shared[key]) shared[key] = value;
     });
+    const custom: Record<string, string> = {};
+    fields.forEach((f) => { const v = values[normKey(f.input?.label)]; if (v) custom[f.id] = v; });
+    const name = pick("name") || nameFromFields(custom, fields);
+    if (!name) return;
     students.push({
+      custom,
       id: `${batch}-${index}`,
       name,
       className: pick("className"),
@@ -152,16 +176,34 @@ function resolvePhoto(student: Student, files: Record<string, string>) {
 function resolveSignature(student: Student, files: Record<string, string>) {
   const key = student.sigKey.trim();
   if (!key) return null;
-  if (/^(https?:|data:)/i.test(key)) return key;
+  if (/^(https?:|data:|\/)/i.test(key)) return key;
   const lower = key.toLowerCase();
   return files[lower] ?? files[lower.replace(/\.[^.]+$/, "")] ?? null;
+}
+
+// Custom photo field ki value: data URL / link / server URL, ya Excel mein likha photo ka file name
+function resolveCustomPhoto(value: string | undefined, files: Record<string, string>) {
+  const key = (value ?? "").trim();
+  if (!key) return null;
+  if (/^(https?:|data:|\/)/i.test(key)) return key;
+  const lower = key.toLowerCase();
+  return files[lower] ?? files[lower.replace(/\.[^.]+$/, "")] ?? null;
+}
+
+// Naya input field jodte waqt label template mein unique rakhta hai ("Blood Group" -> "Blood Group 2")
+function uniqueLabel(list: Extra[], label: string) {
+  const taken = new Set(list.filter((e) => e.input).map((e) => (e.input as InputSpec).label.trim().toLowerCase()));
+  if (!taken.has(label.trim().toLowerCase())) return label;
+  let n = 2;
+  while (taken.has(`${label} ${n}`.toLowerCase())) n += 1;
+  return `${label} ${n}`;
 }
 
 const TEMPLATE_KEY = "idcard-saved-template-v1";
 const newId = () => `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 const toLocalStudent = (s: StoredStudent): Student => ({
   id: s.id, name: s.name, className: s.className, father: s.father, mother: s.mother, dob: s.dob, mobile: s.mobile,
-  address: s.address, photoKey: "", photo: s.photoUrl, sigKey: "", saved: true,
+  address: s.address, photoKey: "", photo: s.photoUrl, sigKey: s.signatureUrl ?? "", saved: true, custom: { ...s.custom },
 });
 const messageOf = (reason: unknown, fallback: string) => (reason instanceof Error ? reason.message : fallback);
 
@@ -383,14 +425,6 @@ export function drawCard(ctx: CanvasRenderingContext2D, details: CardDetails, lo
   ctx.textAlign = "center";
   if (!layout.noLogo) {
     ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,.2)";
-    ctx.shadowBlur = 14;
-    ctx.fillStyle = "#fff";
-    ctx.beginPath();
-    ctx.arc(lx, ly, lr + 12, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    ctx.save();
     ctx.beginPath();
     ctx.arc(lx, ly, lr, 0, Math.PI * 2);
     ctx.clip();
@@ -404,11 +438,6 @@ export function drawCard(ctx: CanvasRenderingContext2D, details: CardDetails, lo
       ctx.fillText("LOGO", lx, ly + Math.round(lr * 0.15));
     }
     ctx.restore();
-    ctx.strokeStyle = style.primary;
-    ctx.lineWidth = 9;
-    ctx.beginPath();
-    ctx.arc(lx, ly, lr, 0, Math.PI * 2);
-    ctx.stroke();
   }
 
   const schoolFont = `${IT}${style.bold ? 800 : 500} ${fitText(ctx, cs(school), 900, Math.round(88 * style.headingScale))}px ${FF}`;
@@ -629,6 +658,7 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
   // preview mode: default "Static" (flat card, no WebGL render), button se "3D" par switch
   const [view3d, setView3d] = useState(false);
   const [staticZoom, setStaticZoom] = useState(1);
+  const [tool, setTool] = useState<ToolKey>("templates");
   const view3dRef = useRef(false);
   useEffect(() => {
     view3dRef.current = view3d;
@@ -703,6 +733,7 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
   // Create Template se bana design ID card ke background ki tarah lagta hai
   const applyOrgTemplate = (t: Template) => {
     setBackground(t.background); setCommon({ logo: t.logo, signature: t.signature }); setLayout(t.layout); setStyle(t.style);
+    setExtras(t.fields ?? []); setCommonCustom({});
     setActiveTplId(t.id); setSelectedId(null); setError("");
   };
   useTemplate((file) => {
@@ -716,7 +747,8 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
   const [view, setView] = useState({ left: 0, top: 0, s: 0 }); // card canvas ka screen par position aur scale
   const viewRef = useRef(view);
   useEffect(() => { viewRef.current = view; }, [view]);
-  const [extras, setExtras] = useState<Extra[]>([]);
+  const [extras, setExtras] = useState<Extra[]>(initialOrder?.template.fields ?? []); // designer: fixed + input elements; school / send mode: sirf template ke input fields
+  const [commonCustom, setCommonCustom] = useState<Record<string, string>>(initialOrder?.common.custom ?? {}); // "School (once)" fields ki values
   const [selEl, setSelEl] = useState<string | null>(null); // "logo" ya extra ki id
   const dragRef = useRef<{ id: string; mode: "move" | "resize" | "rotate"; sx: number; sy: number; x: number; y: number; w: number; h: number; r: number; bx?: number; by?: number; bw?: number; bh?: number; ccx?: number; ccy?: number; d0?: number; a0?: number; rot0?: number } | null>(null);
   const [guides, setGuides] = useState<{ x?: number; y?: number }>({}); // snap guide lines (card px)
@@ -815,7 +847,18 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
     const ex = extras.find((x) => x.id === id);
     dragRef.current = { id, mode, sx: e.clientX, sy: e.clientY, x: id === "logo" ? layout.x : ex?.x ?? 0, y: id === "logo" ? layout.y : ex?.y ?? 0, w: ex?.w ?? 0, h: ex?.h ?? 0, r: layout.r };
   };
-  const addExtra = (el: Omit<Extra, "id">) => { const id = Math.random().toString(36).slice(2, 9); setExtras((l) => [...l, { ...el, id }]); setSelEl(id); };
+  const addExtra = (el: Omit<Extra, "id">) => {
+    const id = Math.random().toString(36).slice(2, 9);
+    setExtras((l) => [...l, { ...el, id, ...(el.input ? { input: { ...el.input, label: uniqueLabel(l, el.input.label) } } : {}) }]);
+    setSelEl(id);
+  };
+  // "Add input field": card par "New field : ______" aata hai; label, type, kaun bharega, required right panel se set hota hai
+  // Logo / signature card par laana aur chunna (blank card mein ye hidden hote hain). Upload customer ke form mein bhi milta hai.
+  const addLogoElement = () => { setLayout((l) => ({ ...l, noLogo: false })); setSelEl("logo"); setNotice("Logo card par hai: drag karke jagah, handle se size set karein."); };
+  const addSignatureElement = () => { patchPart("signature", { hidden: false }); setSelEl("p:signature"); setNotice("Signature card par hai: drag karke jagah set karein."); };
+  const addInputField = (kind: "text" | "photo") => (kind === "photo"
+    ? addExtra({ type: "image", kind: "photo", x: 325, y: 445, w: 350, h: 430, radius: 0, src: PHOTO_PLACEHOLDER, input: { label: "New photo", kind: "photo", scope: "student" } })
+    : addExtra({ type: "text", x: 90, y: 1100, w: 820, h: 0, text: "New field : ", size: 44, color: "#1b1d2e", bold: true, align: "left", input: { label: "New field", kind: "text", scope: "student" } }));
   const addExtraText = () => addExtra({ type: "text", x: 150, y: 700, w: 700, h: 0, text: "Your text", size: 70, color: "#1b1d2e", bold: true, align: "center" });
   const addExtraImage = async (file?: File) => {
     if (!file) return;
@@ -967,6 +1010,23 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
   [orderView, background, photoSrc, common, current, sigFiles]);
   const viewLayout = useMemo(() => (orderView ? orderView.template.layout : { ...layout, sector }), [orderView, layout, sector]);
   const viewStyle = orderView ? orderView.template.style ?? DEFAULT_STYLE : style;
+
+  /* ---- customer input fields: template ki list se form aur card dono bante hain (designer mein overlay alag dikhta hai) ---- */
+  const viewFields = useMemo(() => (designMode ? [] : orderView ? orderView.template.fields ?? [] : inputsOf(extras)), [designMode, orderView, extras]);
+  const studentFields = useMemo(() => viewFields.filter((f) => f.input?.scope !== "school"), [viewFields]);
+  const schoolFields = useMemo(() => viewFields.filter((f) => f.input?.scope === "school"), [viewFields]);
+  const fieldValues = useMemo(() => ({ ...(orderView ? orderView.common.custom : commonCustom), ...current.custom }), [orderView, commonCustom, current]);
+  const [fieldImages, setFieldImages] = useState<Record<string, HTMLImageElement>>({});
+  useEffect(() => {
+    let off = false;
+    const photoFields = viewFields.filter((f) => f.input?.kind === "photo");
+    void Promise.all(photoFields.map(async (f) => {
+      const source = f.input?.scope === "school" ? fieldValues[f.id] : resolveCustomPhoto(fieldValues[f.id], photoFiles);
+      if (!source) return null;
+      try { return [f.id, await loadImage(source)] as const; } catch { return null; }
+    })).then((list) => { if (!off) setFieldImages(Object.fromEntries(list.filter((x): x is readonly [string, HTMLImageElement] => Boolean(x)))); });
+    return () => { off = true; };
+  }, [viewFields, fieldValues, photoFiles]);
   const partBounds: PartBounds = designMode ? computeBounds(details, loadedImages, viewLayout, viewStyle) : {};
 
   const filteredStudents = useMemo(() => {
@@ -1198,8 +1258,9 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
       return;
     }
     drawCard(context, details, loadedImages, false, viewLayout, viewStyle);
+    if (viewFields.length) drawFields(context, viewFields, fieldValues, fieldImages, { placeholder: Boolean(school) && !selectedId });
     if (textureRef.current) textureRef.current.needsUpdate = true;
-  }, [details, images, loadedImages, viewLayout, viewStyle]);
+  }, [details, images, loadedImages, viewLayout, viewStyle, viewFields, fieldValues, fieldImages, school, selectedId]);
 
   // businessman: orders ki list (aur khula hua order) har 30 second mein refresh hoti hai
   useEffect(() => {
@@ -1294,7 +1355,7 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
       const sheet = workbook.Sheets[workbook.SheetNames[0]];
       const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "", raw: false, dateNF: "dd/mm/yyyy" });
-      const parsed = parseRows(rows);
+      const parsed = parseRows(rows, studentFields);
       if (!parsed.students.length) {
         setNotice("");
         setError("Excel mein koi student nahi mila. Pehli row mein 'Name' column hona chahiye.");
@@ -1334,9 +1395,13 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
   };
 
   const downloadTemplate = () => {
+    const manual = viewFields.length > 0;
+    const withName = builtInShown("name", viewLayout, manual);
+    const keys = (["className", "father", "mother", "dob", "mobile", "address"] as const).filter((k) => builtInShown(k, viewLayout, manual));
+    const withPhoto = !manual || !viewLayout.parts?.photo?.hidden;
     const sheet = XLSX.utils.aoa_to_sheet([
-      ["Name", ...(["className", "father", "mother", "dob", "mobile", "address"] as const).map((k) => labels[k]), "Photo"],
-      ["Rahul Sharma", ...(["className", "father", "mother", "dob", "mobile", "address"] as const).map((k) => sample[k]), "rahul.jpg"],
+      [...(withName ? ["Name"] : []), ...keys.map((k) => labels[k]), ...(withPhoto ? ["Photo"] : []), ...studentFields.map((f) => f.input?.label ?? "")],
+      [...(withName ? ["Rahul Sharma"] : []), ...keys.map((k) => sample[k]), ...(withPhoto ? ["rahul.jpg"] : []), ...studentFields.map((f) => (f.input?.kind === "photo" ? "photo2.jpg" : f.input?.sample || (manual ? "Sample" : "")))],
     ]);
     const book = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(book, sheet, "Students");
@@ -1405,7 +1470,7 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
 
   const setOrientation = (o?: "h") => {
     if (o === layout.o) return;
-    setLayout((l) => ({ ...(o === "h" ? DEFAULT_LAYOUT_H : DEFAULT_LAYOUT), sector: l.sector, square: l.square, noLogo: l.noLogo, parts: l.noLogo ? BLANK.parts : undefined }));
+    setLayout((l) => ({ ...(o === "h" ? DEFAULT_LAYOUT_H : DEFAULT_LAYOUT), sector: l.sector, square: l.square, noLogo: l.noLogo, fixedSchool: l.fixedSchool, parts: l.noLogo ? BLANK.parts : undefined }));
     const size = sizeOf(o);
     setExtras((list) => list.map((e) => ({ ...e, w: Math.min(e.w, size.W), x: Math.min(e.x, size.W - 40), y: Math.min(e.y, size.H - 40) })));
   };
@@ -1423,6 +1488,12 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
   const saveOrgTemplate = async (name: string) => {
     setBusy(true);
     try {
+      const fixed = fixedOf(extras);
+      const fields = inputsOf(extras);
+      // input fields ke labels Excel columns bante hain, isliye unique aur built-in columns se alag hone chahiye
+      const keys = fields.map((f) => normKey(f.input?.label));
+      const clash = fields.find((f, i) => !keys[i] || BASE_COLUMNS.has(keys[i]) || keys.indexOf(keys[i]) !== i);
+      if (clash) { setNotice(""); setError(`Input field "${clash.input?.label || "(khali)"}" ka label khali, repeat ya Excel ke built-in column (Name, Class, Photo...) jaisa hai. Alag label rakhein.`); return; }
       let thumb = "";
       const src = canvasRef.current;
       const tc = document.createElement("canvas");
@@ -1430,20 +1501,20 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
       const tx = tc.getContext("2d");
       if (src && tx) {
         tx.drawImage(src, 0, 0, tc.width, tc.height);
-        if (extras.length) { tx.save(); tx.scale(tc.width / CARD_WIDTH, tc.width / CARD_WIDTH); await drawExtras(tx, extras); tx.restore(); }
+        if (extras.length) { tx.save(); tx.scale(tc.width / CARD_WIDTH, tc.width / CARD_WIDTH); await drawExtras(tx, fixed); drawFields(tx, fields, {}, {}, { placeholder: true }); tx.restore(); }
         thumb = tc.toDataURL("image/jpeg", 0.7);
       }
       // extras (image/text) background me bake hote hain; student ka data editor baad me upar draw karta hai
       let base = background;
-      if (extras.length && !base) {
+      if (fixed.length && !base) {
         const plain = document.createElement("canvas");
         plain.width = CARD_WIDTH; plain.height = CARD_HEIGHT;
         const px = plain.getContext("2d");
         if (px) { drawCard(px, details, {}, true, { ...layout, noLogo: true, parts: BLANK.parts }, style); base = plain.toDataURL("image/jpeg", 0.92); }
       }
-      const finalBackground = extras.length ? await bakeBackground({ base, extras, style, width: CARD_WIDTH, height: CARD_HEIGHT }) : background;
+      const finalBackground = fixed.length ? await bakeBackground({ base, extras: fixed, style, width: CARD_WIDTH, height: CARD_HEIGHT }) : background;
       const ok = onSaveTemplate?.({
-        id: Math.random().toString(36).slice(2, 10), name, thumb, createdAt: Date.now(), layout: { ...layout, sector }, style,
+        id: Math.random().toString(36).slice(2, 10), name, thumb, createdAt: Date.now(), layout: { ...layout, sector }, style, fields,
         background: finalBackground ? await backgroundForUpload(finalBackground, horizontal) : null,
         logo: common.logo ? await logoForUpload(common.logo) : null,
         signature: common.signature ? await logoForUpload(common.signature) : null,
@@ -1503,26 +1574,89 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
     logo: common.logo ? await logoForUpload(common.logo) : null,
     signature: common.signature ? await logoForUpload(common.signature) : null,
     layout: { ...layout, sector }, shared, style,
+    fields: inputsOf(extras), // input fields background mein nahi judte, alag list mein order ke saath jaate hain
   });
+
+  /* ---------------- customer input fields: form ke handlers ---------------- */
+  const setCustomValue = (f: Extra, value: string) => {
+    if (f.input?.scope === "school") { setCommonCustom((c) => ({ ...c, [f.id]: value })); return; }
+    if (selectedId) setStudents((list) => list.map((s) => (s.id === selectedId ? { ...s, custom: { ...s.custom, [f.id]: value }, saved: false } : s)));
+    else setDraft((d) => ({ ...d, custom: { ...d.custom, [f.id]: value } }));
+  };
+  const chooseCustomPhoto = async (f: Extra, event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const source = await readImage(file);
+      if (f.input?.scope === "school" && school) {
+        // school ki ek-baar wali photo turant server par jaati hai
+        const { value } = await schoolApi(school.token).setCustom(f.id, await photoForUpload(source));
+        setCommonCustom((c) => ({ ...c, [f.id]: value }));
+        setNotice(`${f.input.label} save ho gaya.`);
+      } else setCustomValue(f, source);
+      setError("");
+    } catch (reason) {
+      setError(messageOf(reason, "Image add nahi ho saki."));
+    }
+  };
+  const missingField = (student: Student) => studentFields.find((f) => f.input?.required && !(f.input.kind === "photo" ? resolveCustomPhoto(student.custom[f.id], photoFiles) : (student.custom[f.id] ?? "").trim()));
+  const customInput = (f: Extra) => {
+    const spec = f.input;
+    if (!spec) return null;
+    const value = spec.scope === "school" ? commonCustom[f.id] ?? "" : current.custom[f.id] ?? "";
+    const title = <>{spec.label}{spec.required && <span className="text-red-400"> *</span>}</>;
+    if (spec.kind === "photo") {
+      const has = Boolean(spec.scope === "school" ? value : resolveCustomPhoto(value, photoFiles));
+      return (
+        <label key={f.id} className="flex min-w-0 cursor-pointer items-center justify-between gap-2 rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2.5 text-[11px] font-semibold text-[#d8d9eb] transition hover:border-[#8d4bff]">
+          <span className="min-w-0 truncate">{title}</span>
+          <span className="flex shrink-0 items-center gap-1 text-[#c9a8ff]"><ImagePlus aria-hidden="true" className="size-4" />{has ? "Added" : "Add"}</span>
+          <input type="file" accept="image/*" disabled={locked} className="sr-only" onChange={(event) => void chooseCustomPhoto(f, event)} />
+        </label>
+      );
+    }
+    return (
+      <label key={f.id} className="min-w-0 text-[11px] font-medium text-[#aeb0c4]">
+        {title}
+        <input value={value} placeholder={spec.sample} disabled={locked} onChange={(event) => setCustomValue(f, event.target.value)} className={`${fieldClass} mt-1 disabled:opacity-60`} />
+      </label>
+    );
+  };
 
   /* ---------------- school: students save / submit ---------------- */
   const persistStudent = async (student: Student) => {
     const id = student.id || newId();
     const source = resolvePhoto(student, photoFiles);
     const photo = source && source.startsWith("data:") ? await photoForUpload(source) : null;
+    // input fields: text seedha jaata hai, photo compress hokar alag; "School (once)" text fields shared ke saath
+    const custom: Record<string, string> = {};
+    const customPhotos: Record<string, string> = {};
+    for (const f of studentFields) {
+      const value = student.custom[f.id];
+      if (f.input?.kind === "photo") {
+        const src = resolveCustomPhoto(value, photoFiles);
+        if (src && src.startsWith("data:")) customPhotos[f.id] = await photoForUpload(src);
+      } else if (value) custom[f.id] = value;
+    }
+    const commonText = Object.fromEntries(schoolFields.filter((f) => f.input?.kind === "text").map((f) => [f.id, commonCustom[f.id] ?? ""]));
     const { student: stored } = await schoolApi(school!.token).saveStudent({
       id, name: student.name, className: student.className, father: student.father, mother: student.mother,
-      dob: student.dob, mobile: student.mobile, address: student.address,
-    }, photo, shared);
+      dob: student.dob, mobile: student.mobile, address: student.address, custom,
+    }, photo, shared, customPhotos, commonText);
     return toLocalStudent(stored);
   };
 
   const saveCurrent = async () => {
     if (!school || locked || saving) return;
-    const target = selectedId ? students.find((student) => student.id === selectedId) : draft;
-    if (!target) return;
+    const found = selectedId ? students.find((student) => student.id === selectedId) : draft;
+    if (!found) return;
+    const manual = viewFields.length > 0;
+    const target = builtInShown("name", viewLayout, manual) ? found : { ...found, name: nameFromFields(found.custom, studentFields) || found.name || `Student ${students.length + 1}` };
     if (!target.name.trim()) { setNotice(""); setError("Student ka naam zaroori hai."); return; }
-    if (!shared.school.trim() || !shared.place.trim()) { setNotice(""); setError("Pehle School name aur City / location bharein."); return; }
+    if ((builtInShown("school", viewLayout, manual) && !shared.school.trim()) || (builtInShown("place", viewLayout, manual) && !shared.place.trim())) { setNotice(""); setError("Pehle School name aur City / location bharein."); return; }
+    const lacking = missingField(target) ?? schoolFields.find((f) => f.input?.required && !commonCustom[f.id]);
+    if (lacking) { setNotice(""); setError(`${lacking.input?.label} bharna zaroori hai.`); return; }
     setSaving(true);
     setError("");
     try {
@@ -1580,10 +1714,28 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
     }
   };
 
+  // Customer (school) ek common link banata hai jo sabhi students ko bhejta hai (/j/<token>)
+  const shareStudentLink = async () => {
+    if (!school) return;
+    try {
+      const { path } = await schoolApi(school.token).studentLink();
+      const full = `${window.location.origin}${path}`;
+      try { await navigator.clipboard.writeText(full); } catch { window.prompt("Is link ko copy karein:", full); }
+      setError("");
+      setNotice(`Student link copy ho gaya: ${full}`);
+    } catch (reason) {
+      setError(messageOf(reason, "Link nahi ban saka."));
+    }
+  };
+
   const submitAll = async () => {
     if (!school || locked || saving) return;
-    if (!selectedId && draft.name.trim()) { setNotice(""); setError("Form mein ek student bhara hua hai jo save nahi hua. Pehle 'Save student' dabayein."); return; }
-    if (!shared.school.trim() || !shared.place.trim()) { setNotice(""); setError("School name aur City / location bharna zaroori hai."); return; }
+    if (!selectedId && (draft.name.trim() || nameFromFields(draft.custom, studentFields))) { setNotice(""); setError("Form mein ek student bhara hua hai jo save nahi hua. Pehle 'Save student' dabayein."); return; }
+    if ((builtInShown("school", viewLayout, viewFields.length > 0) && !shared.school.trim()) || (builtInShown("place", viewLayout, viewFields.length > 0) && !shared.place.trim())) { setNotice(""); setError("School name aur City / location bharna zaroori hai."); return; }
+    const lackingSchool = schoolFields.find((f) => f.input?.required && !commonCustom[f.id]);
+    if (lackingSchool) { setNotice(""); setError(`${lackingSchool.input?.label} bharna zaroori hai.`); return; }
+    const lackingStudent = students.map((s) => ({ s, f: missingField(s) })).find((x) => x.f);
+    if (lackingStudent) { setNotice(""); setSelectedId(lackingStudent.s.id); setError(`${lackingStudent.s.name}: ${lackingStudent.f?.input?.label} bharna zaroori hai.`); return; }
     if (!students.length) { setNotice(""); setError("Pehle kam se kam ek student add karein."); return; }
     if (!window.confirm(`${students.length} students ki details printer ko bhejein? Printing shuru hone ke baad changes nahi ho paayenge.`)) return;
     if (!(await saveAll())) return;
@@ -1621,6 +1773,151 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
   const sectionTitle = "mb-2 mt-5 text-[11px] font-semibold uppercase tracking-[.12em] text-[#9a9a90]";
   const headerButton = "flex cursor-pointer items-center gap-2 rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2 text-xs font-semibold text-[#ececf7] hover:bg-[#24263a] sm:text-sm";
 
+  const studio = Boolean(onSaveTemplate);
+  const partProps = <>
+{selPartKey && (() => {
+                        const key = selPartKey;
+                        const adj = layout.parts?.[key];
+                        const field = PART_FIELD[key];
+                        const hidden = Boolean(adj?.hidden);
+                        const isText = key !== "photo";
+                        return (
+                          <div className="mb-3 space-y-2.5 rounded-xl border border-[#34364a] bg-[#171927] p-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-[11px] font-bold text-[#f1f0fa]">{labelOf(key)}</p>
+                              <div className="flex gap-1.5">
+                                <button type="button" onClick={() => patchPart(key, { locked: !adj?.locked })} className="flex items-center gap-1 rounded-lg border border-[#34364a] bg-[#10121f] px-2 py-1 text-[11px] font-semibold text-[#d8d9eb] hover:bg-[#24263a]">{adj?.locked ? <Lock aria-hidden="true" className="size-3.5" /> : <Unlock aria-hidden="true" className="size-3.5" />}{adj?.locked ? "Unlock" : "Lock"}</button>
+                                <button type="button" onClick={() => patchPart(key, { hidden: !hidden })} className="flex items-center gap-1 rounded-lg border border-[#34364a] bg-[#10121f] px-2 py-1 text-[11px] font-semibold text-[#d8d9eb] hover:bg-[#24263a]">{hidden ? <Eye aria-hidden="true" className="size-3.5" /> : <EyeOff aria-hidden="true" className="size-3.5" />}{hidden ? "Show" : "Hide"}</button>
+                                <button type="button" onClick={() => resetPart(key)} className="flex items-center gap-1 rounded-lg border border-[#34364a] bg-[#10121f] px-2 py-1 text-[11px] font-semibold text-[#d8d9eb] hover:bg-[#24263a]"><RotateCcw aria-hidden="true" className="size-3.5" /> Reset</button>
+                              </div>
+                            </div>
+                            {field && (
+                              <label className="block text-[11px] font-medium text-[#aeb0c4]">Text
+                                <input value={raw[field]} placeholder={sample[field]} onChange={(event) => updateDetail(field, event.target.value)} className={`${fieldClass} mt-1`} />
+                                {field !== "school" && field !== "place" && field !== "session" && <span className="mt-1 block text-[10px] font-normal text-[#9699af]">Sample text hai, customer apni details bharega.</span>}
+                              </label>
+                            )}
+                            <label className="block text-[11px] font-medium text-[#aeb0c4]">Size ({Math.round((adj?.s ?? 1) * 100)}%)
+                              <input type="range" min={Math.round(PART_SCALE[0] * 100)} max={Math.round(PART_SCALE[1] * 100)} value={Math.round((adj?.s ?? 1) * 100)} onChange={(event) => patchPart(key, { s: Number(event.target.value) / 100 })} className="mt-1 w-full accent-[#8d4bff]" />
+                            </label>
+                            <label className="block text-[11px] font-medium text-[#aeb0c4]">Rotate ({adj?.rot ?? 0}°)
+                              <input type="range" min={-180} max={180} step={1} value={adj?.rot ?? 0} onChange={(event) => patchPart(key, { rot: Number(event.target.value) })} className="mt-1 w-full accent-[#8d4bff]" />
+                            </label>
+                            {key === "photo" && (
+                              <div>
+                                <p className="mb-1 text-[11px] font-medium text-[#aeb0c4]">Photo shape</p>
+                                <div className="grid grid-cols-3 gap-1.5">
+                                  {([["Square", 0], ["Rounded", undefined], ["Round", 100]] as const).map(([label, value]) => (
+                                    <ToggleButton key={label} active={adj?.radius === value} onClick={() => patchPart(key, { radius: value })}>{label}</ToggleButton>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                            {(() => { const b = partBounds[key]; const moved = Boolean(adj && (adj.dx || adj.dy || adj.s !== 1)); return b && moved && (b.x < SAFE_MARGIN || b.y < SAFE_MARGIN || b.x + b.w > CARD_WIDTH - SAFE_MARGIN || b.y + b.h > CARD_HEIGHT - SAFE_MARGIN) ? <p className="rounded-lg border border-amber-900/70 bg-amber-950/50 p-2 text-[10px] leading-relaxed text-amber-200">Ye element card ke kinare (safe margin) ke paas hai, print mein kat sakta hai.</p> : null; })()}
+                            {isText && <ColorField label={key === "class" ? "Badge color" : "Color"} value={adj?.color ?? partDefaultColor(key, style)} onChange={(v) => patchPart(key, { color: v })} />}
+                            <div>
+                              <p className="mb-1 text-[11px] font-medium text-[#aeb0c4]">Move (fine tune)</p>
+                              <div className="grid w-[132px] grid-cols-3 gap-1">
+                                <span />
+                                <button type="button" aria-label="Up" onClick={() => nudgePart(key, 0, -4)} className="grid h-8 place-items-center rounded-lg border border-[#34364a] bg-[#10121f] hover:bg-[#24263a]"><ArrowUp aria-hidden="true" className="size-4" /></button>
+                                <span />
+                                <button type="button" aria-label="Left" onClick={() => nudgePart(key, -4, 0)} className="grid h-8 place-items-center rounded-lg border border-[#34364a] bg-[#10121f] hover:bg-[#24263a]"><ArrowLeft aria-hidden="true" className="size-4" /></button>
+                                <button type="button" aria-label="Down" onClick={() => nudgePart(key, 0, 4)} className="grid h-8 place-items-center rounded-lg border border-[#34364a] bg-[#10121f] hover:bg-[#24263a]"><ArrowDown aria-hidden="true" className="size-4" /></button>
+                                <button type="button" aria-label="Right" onClick={() => nudgePart(key, 4, 0)} className="grid h-8 place-items-center rounded-lg border border-[#34364a] bg-[#10121f] hover:bg-[#24263a]"><ArrowRight aria-hidden="true" className="size-4" /></button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
+  </>;
+  const extraProps = <>
+{selExtra && (
+                        <div className="mt-3 space-y-2.5 rounded-xl border border-[#34364a] bg-[#171927] p-3">
+                          <p className="text-[10px] font-semibold uppercase tracking-[.12em] text-[#c9a8ff]">Selected {selExtra.input ? "input field" : selExtra.type === "text" ? "text" : "image"}</p>
+                          {selExtra.input && (() => {
+                            const spec = selExtra.input;
+                            const setSpec = (p: Partial<InputSpec>) => patchExtra(selExtra.id, { input: { ...spec, ...p } });
+                            // label badalne par prefix ("Blood Group : ") bhi saath badalta hai, agar designer ne use alag se na badla ho
+                            const setLabel = (label: string) => patchExtra(selExtra.id, { input: { ...spec, label }, ...(spec.kind === "text" && selExtra.text === `${spec.label} : ` ? { text: `${label} : ` } : {}) });
+                            const setKind = (kind: "text" | "photo") => {
+                              if (kind === spec.kind) return;
+                              patchExtra(selExtra.id, kind === "photo"
+                                ? { type: "image", kind: "photo", src: PHOTO_PLACEHOLDER, text: undefined, w: 350, h: 430, radius: 0, input: { ...spec, kind, sample: undefined } }
+                                : { type: "text", kind: undefined, src: undefined, text: `${spec.label} : `, w: 820, h: 0, size: 44, color: "#1b1d2e", bold: true, align: "left", input: { ...spec, kind } });
+                            };
+                            return (
+                              <div className="space-y-2.5 rounded-xl border border-[#22c55e]/40 bg-[#10121f] p-2.5">
+                                <label className="block text-[11px] font-medium text-[#aeb0c4]">Label (form aur Excel column ka naam)
+                                  <input value={spec.label} maxLength={40} onChange={(event) => setLabel(event.target.value)} className={`${fieldClass} mt-1`} />
+                                </label>
+                                {spec.kind === "text" && (
+                                  <label className="block text-[11px] font-medium text-[#aeb0c4]">Card par value se pehle ka text
+                                    <input value={selExtra.text ?? ""} maxLength={60} onChange={(event) => patchExtra(selExtra.id, { text: event.target.value })} className={`${fieldClass} mt-1`} />
+                                  </label>
+                                )}
+                                <div>
+                                  <p className="mb-1 text-[11px] font-medium text-[#aeb0c4]">Type</p>
+                                  <div className="grid grid-cols-2 gap-1.5">{(["text", "photo"] as const).map((k) => <ToggleButton key={k} active={spec.kind === k} onClick={() => setKind(k)}><span className="text-[11px] font-semibold">{k === "text" ? "Text" : "Photo"}</span></ToggleButton>)}</div>
+                                </div>
+                                <div>
+                                  <p className="mb-1 text-[11px] font-medium text-[#aeb0c4]">Kaun bharega</p>
+                                  <div className="grid grid-cols-2 gap-1.5">{([["student", "Har student"], ["school", "School, ek baar"]] as const).map(([k, l]) => <ToggleButton key={k} active={spec.scope === k} onClick={() => setSpec({ scope: k })}><span className="text-[11px] font-semibold">{l}</span></ToggleButton>)}</div>
+                                </div>
+                                <label className="flex items-center gap-2 text-[11px] font-medium text-[#d8d9eb]"><input type="checkbox" checked={Boolean(spec.required)} onChange={(event) => setSpec({ required: event.target.checked })} className="accent-[#8d4bff]" /> Required (khali hone par submit ruk jayega)</label>
+                                {spec.kind === "text" && (
+                                  <label className="block text-[11px] font-medium text-[#aeb0c4]">Sample value (preview aur sample Excel ke liye)
+                                    <input value={spec.sample ?? ""} maxLength={60} onChange={(event) => setSpec({ sample: event.target.value })} className={`${fieldClass} mt-1`} />
+                                  </label>
+                                )}
+                              </div>
+                            );
+                          })()}
+                          {selExtra.type === "text" ? (
+                            <>
+                              {!selExtra.input && <textarea value={selExtra.text ?? ""} onChange={(event) => { if (layout.fixedSchool && shared.school === selExtra.text) updateDetail("school", event.target.value); patchExtra(selExtra.id, { text: event.target.value }); }} rows={2} aria-label="Text" className={fieldClass} />}
+                              {!selExtra.input && (
+                                <label className="flex items-start gap-2 text-[11px] font-medium text-[#d8d9eb]">
+                                  <input type="checkbox" className="mt-0.5 accent-[#8d4bff]" checked={Boolean(layout.fixedSchool) && shared.school === selExtra.text} disabled={!selExtra.text?.trim()}
+                                    onChange={(event) => {
+                                      const on = event.target.checked;
+                                      if (on) updateDetail("school", selExtra.text ?? "");
+                                      setLayout((l) => ({ ...l, fixedSchool: on }));
+                                      patchPart("school", { hidden: on }); // card par school name do baar na chhape
+                                    }} />
+                                  Ye school name hai, pehle se add hai (student ko submit karne ki zarurat nahi)
+                                </label>
+                              )}
+                              <label className="block text-[11px] font-medium text-[#aeb0c4]">Size ({selExtra.size ?? 40})<input type="range" min={20} max={200} value={selExtra.size ?? 40} onChange={(event) => patchExtra(selExtra.id, { size: Number(event.target.value) })} className="mt-1 w-full accent-[#8d4bff]" /></label>
+                              <ColorField label="Color" value={selExtra.color ?? "#1b1d2e"} onChange={(v) => patchExtra(selExtra.id, { color: v })} />
+                              <div className="grid grid-cols-4 gap-1.5">
+                                <ToggleButton active={!!selExtra.bold} onClick={() => patchExtra(selExtra.id, { bold: !selExtra.bold })}><Bold aria-hidden="true" className="size-4" /></ToggleButton>
+                                {(["left", "center", "right"] as const).map((a) => <ToggleButton key={a} active={selExtra.align === a} onClick={() => patchExtra(selExtra.id, { align: a })}><span className="text-[10px] font-bold">{a[0].toUpperCase()}</span></ToggleButton>)}
+                              </div>
+                            </>
+                          ) : (
+                            <label className="block text-[11px] font-medium text-[#aeb0c4]">Round corners ({selExtra.radius ?? 0}%)<input type="range" min={0} max={50} value={selExtra.radius ?? 0} onChange={(event) => patchExtra(selExtra.id, { radius: Number(event.target.value) })} className="mt-1 w-full accent-[#8d4bff]" /></label>
+                          )}
+                          {selExtra.kind === "shape" && <ColorField label="Shape color" value={selExtra.color ?? "#5e19ff"} onChange={(v) => patchExtra(selExtra.id, { color: v, src: solid(v) })} />}
+                          {selExtra.kind === "qr" && <label className="block text-[11px] font-medium text-[#aeb0c4]">QR text / link<input value={selExtra.text ?? ""} onChange={(event) => changeQr(selExtra.id, event.target.value)} className={`${fieldClass} mt-1`} /></label>}
+                          {selExtra.type === "image" && (["w", "h"] as const).map((side) => (
+                            <label key={side} className="block text-[11px] font-medium text-[#aeb0c4]">{side === "w" ? "Width" : "Height"} ({selExtra[side]})
+                              <input type="range" min={6} max={side === "w" ? CARD_WIDTH : CARD_HEIGHT} value={selExtra[side]} onChange={(event) => { const n = Number(event.target.value); patchExtra(selExtra.id, selExtra.kind === "qr" ? { w: Math.min(n, CARD_WIDTH), h: Math.min(n, CARD_WIDTH) } : { [side]: n }); }} className="mt-1 w-full accent-[#8d4bff]" />
+                            </label>
+                          ))}
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {([["Left", { x: SAFE_MARGIN }], ["Center", { x: Math.round((CARD_WIDTH - selExtra.w) / 2) }], ["Right", { x: CARD_WIDTH - SAFE_MARGIN - selExtra.w }]] as const).map(([label, pos]) => (
+                              <button key={label} type="button" onClick={() => patchExtra(selExtra.id, pos)} className="rounded-xl border border-[#34364a] px-2 py-1.5 text-[11px] text-[#d8d9eb] hover:bg-[#24263a]">{label}</button>
+                            ))}
+                          </div>
+                          <button type="button" onClick={() => duplicateExtra(selExtra)} className="w-full rounded-xl border border-[#34364a] px-3 py-2 text-[11px] font-semibold text-[#d8d9eb] hover:bg-[#24263a]">Duplicate</button>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button type="button" onClick={() => extraFront(selExtra.id)} className="rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2 text-[11px] font-semibold text-[#d8d9eb] hover:bg-[#24263a]">Bring to front</button>
+                            <button type="button" onClick={() => removeExtra(selExtra.id)} className="flex items-center justify-center gap-1.5 rounded-xl border border-red-900/70 bg-red-950/40 px-3 py-2 text-[11px] font-semibold text-red-300 hover:bg-red-950/70"><Trash2 aria-hidden="true" className="size-3.5" /> Delete</button>
+                          </div>
+                        </div>
+                      )}
+  </>;
+
   return (
     <section className={embedded ? "relative flex h-full flex-col overflow-hidden rounded-3xl border border-[#26283b] bg-[#090a14] text-[#f5f4ff]" : "fixed inset-0 z-[60] flex flex-col bg-[#090a14] text-[#f5f4ff]"} aria-label={school ? "ID card student details" : "ID card designer"}>
       <header className="flex h-[68px] shrink-0 items-center justify-between gap-2 border-b border-[#26283b] bg-[#0e101c]/95 px-3 sm:px-5">
@@ -1632,10 +1929,23 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
           )}
           <div>
             <h1 className="text-sm font-bold sm:text-base">{school ? school.initial.label : "ID Card Designer"}</h1>
-            <p className="hidden text-[10px] text-[#9699af] sm:block">{school ? STATUS_LABEL[status] : "Template chunein, design karein, save karke customer ko bhejein"}</p>
+            <p className={`hidden text-[10px] text-[#9699af] ${studio ? "" : "sm:block"}`}>{school ? STATUS_LABEL[status] : "Template chunein, design karein, save karke customer ko bhejein"}</p>
           </div>
         </div>
+        {studio && (
+          <div className="hidden gap-1 rounded-xl border border-[#34364a] bg-[#171927] p-1 md:flex" role="group" aria-label="Card orientation">
+            {([["Vertical", undefined], ["Horizontal", "h"]] as const).map(([label, o]) => (
+              <button key={label} type="button" aria-pressed={layout.o === o} onClick={() => setOrientation(o)} className={`rounded-lg px-4 py-1.5 text-xs font-semibold ${layout.o === o ? "bg-[#661cff] text-white" : "text-[#c9cade]"}`}>{label}</button>
+            ))}
+          </div>
+        )}
         <div className="flex items-center gap-2">
+          {school && !locked && (
+            <button type="button" onClick={() => void shareStudentLink()} className={headerButton} title="Students ko bhejne ka link">
+              <Link2 aria-hidden="true" className="size-4 text-[#c9a8ff]" />
+              <span className="hidden sm:inline">Student link</span>
+            </button>
+          )}
           {school && !locked && (
             <label className={headerButton}>
               <FileSpreadsheet aria-hidden="true" className="size-4 text-[#c9a8ff]" />
@@ -1710,7 +2020,26 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
         </div>
       </header>
 
-      <div className={`grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] md:grid-rows-1 ${onSaveTemplate || sendMode ? "md:grid-cols-[minmax(0,1fr)_360px]" : "md:grid-cols-[260px_minmax(0,1fr)_360px]"}`}>
+      {designMode && savedDraft && (
+        <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-3 border-b border-[#26283b] bg-[#171927] px-3.5 py-2 text-xs">
+          <span className="text-[#d8d9eb]">Pichhla unsaved draft mila.</span>
+          <span className="flex gap-1.5">
+            <button type="button" onClick={() => { applySnap(savedDraft); setSavedDraft(null); }} className="rounded-lg bg-[#661cff] px-3 py-1.5 font-semibold text-white hover:bg-[#7a3aff]">Restore</button>
+            <button type="button" onClick={() => { try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ } setSavedDraft(null); }} className="rounded-lg border border-[#34364a] px-3 py-1.5 font-semibold text-[#d8d9eb] hover:bg-[#24263a]">Discard</button>
+          </span>
+        </div>
+      )}
+
+      <div className={studio ? "flex min-h-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-[76px_260px_minmax(0,1fr)_260px] lg:grid-rows-1 lg:overflow-hidden" : `grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] md:grid-rows-1 ${onSaveTemplate || sendMode ? "md:grid-cols-[minmax(0,1fr)_360px]" : "md:grid-cols-[260px_minmax(0,1fr)_360px]"}`}>
+        {studio && (
+          <nav aria-label="Editor tools" className="flex shrink-0 gap-1 overflow-x-auto border-b border-[#26283b] bg-[#10121f] p-1.5 lg:order-1 lg:min-h-0 lg:flex-col lg:overflow-y-auto lg:border-b-0 lg:border-r">
+            {TOOLS.map(([key, label, Icon]) => (
+              <button key={key} type="button" aria-pressed={tool === key} onClick={() => setTool(key)} className={`flex min-w-16 shrink-0 flex-col items-center gap-1 rounded-xl px-1 py-2.5 text-[10px] font-semibold ${tool === key ? "bg-[#661cff] text-white" : "text-[#c9cade] hover:bg-[#1d1f30]"}`}>
+                <Icon aria-hidden="true" className="size-5" />{label}
+              </button>
+            ))}
+          </nav>
+        )}
         {!onSaveTemplate && !sendMode && (
         <aside className={`flex min-h-0 flex-col border-b border-[#26283b] bg-[#10121f] md:max-h-none md:border-b-0 md:border-r ${showTemplates ? "max-h-[40vh]" : "max-h-[26vh]"}`}>
           {!school && !sendMode && (
@@ -1791,7 +2120,7 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
         </aside>
         )}
 
-        <div className="relative min-h-[34vh] overflow-hidden bg-[radial-gradient(ellipse_at_50%_42%,#24253b_0%,#11131f_55%,#080912_100%)] md:min-h-0">
+        <div className={studio ? "relative order-2 min-h-[60vh] shrink-0 overflow-hidden bg-[#0d0f1c] bg-[radial-gradient(#2a2d45_1px,transparent_1px)] [background-size:18px_18px] lg:order-3 lg:min-h-0" : "relative min-h-[34vh] overflow-hidden bg-[radial-gradient(ellipse_at_50%_42%,#24253b_0%,#11131f_55%,#080912_100%)] md:min-h-0"}>
           <div ref={stageRef} className={`absolute inset-0 touch-none ${view3d ? "" : "hidden"} [&>canvas]:block [&>canvas]:size-full [&>canvas]:cursor-grab [&>canvas]:active:cursor-grabbing`} />
 
           {/* Static (default) / 3D toggle */}
@@ -1859,9 +2188,9 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
                   const h = el.type === "text" ? textHeight(el) : el.h;
                   return (
                     <div key={el.id} onPointerDown={(e) => startDrag(e, el.id, "move")} className="pointer-events-auto absolute touch-none"
-                      style={{ left: view.left + el.x * view.s, top: view.top + el.y * view.s, width: el.w * view.s, height: h * view.s, cursor: "move", outline: sel ? "2px dashed #8d4bff" : "none", outlineOffset: 2 }}>
+                      style={{ left: view.left + el.x * view.s, top: view.top + el.y * view.s, width: el.w * view.s, height: h * view.s, cursor: "move", outline: sel ? "2px dashed #8d4bff" : el.input ? "1px dashed #22c55e" : "none", outlineOffset: 2 }}>
                       {el.type === "text" ? (
-                        <div style={{ fontSize: (el.size ?? 40) * view.s, color: el.color ?? "#1b1d2e", fontWeight: el.bold ? 800 : 500, textAlign: el.align ?? "left", lineHeight: 1.15, whiteSpace: "pre-wrap", wordBreak: "break-word", fontFamily: EXTRA_FONT, userSelect: "none" }}>{el.text}</div>
+                        <div style={{ fontSize: (el.size ?? 40) * view.s, color: el.color ?? "#1b1d2e", fontWeight: el.bold ? 800 : 500, textAlign: el.align ?? "left", lineHeight: 1.15, whiteSpace: "pre-wrap", wordBreak: "break-word", fontFamily: EXTRA_FONT, userSelect: "none" }}>{el.text}{el.input?.sample ?? ""}</div>
                       ) : el.src ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={el.src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block", borderRadius: `${el.radius ?? 0}%`, userSelect: "none" }} />
@@ -1879,24 +2208,17 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
             )}
           </div>
 
-          {designMode && savedDraft && (
-            <div role="status" className="absolute bottom-16 left-1/2 z-20 flex w-[min(92%,420px)] -translate-x-1/2 items-center justify-between gap-3 rounded-xl border border-[#34364a] bg-[#171927] px-3.5 py-2.5 text-xs shadow-xl">
-              <span className="text-[#d8d9eb]">Pichhla unsaved draft mila.</span>
-              <span className="flex gap-1.5">
-                <button type="button" onClick={() => { applySnap(savedDraft); setSavedDraft(null); }} className="rounded-lg bg-[#661cff] px-3 py-1.5 font-semibold text-white hover:bg-[#7a3aff]">Restore</button>
-                <button type="button" onClick={() => { try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ } setSavedDraft(null); }} className="rounded-lg border border-[#34364a] px-3 py-1.5 font-semibold text-[#d8d9eb] hover:bg-[#24263a]">Discard</button>
-              </span>
-            </div>
-          )}
           <p className="pointer-events-none absolute bottom-4 left-4 max-w-[52%] text-[11px] text-[#9699af] sm:max-w-none">{view3d ? "Drag to rotate · Scroll / pinch to zoom · Double-click to reset" : designMode ? "Kisi bhi cheez ko click / touch karke drag karein · Double-click se text edit" : "Static view · Zoom buttons use karein · Double-click to reset"}</p>
           <div className="absolute bottom-4 right-4 flex items-center gap-1.5">
             <button type="button" onClick={zoomOutView} aria-label="Zoom out" className="grid size-9 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]"><ZoomOut aria-hidden="true" className="size-4" /></button>
             <button type="button" onClick={resetPreview} aria-label="Reset view" className="grid size-9 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]"><RotateCcw aria-hidden="true" className="size-4" /></button>
-            <button type="button" onClick={zoomInView} aria-label="Zoom in" className="grid size-9 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]"><ZoomIn aria-hidden="true" className="size-4" /></button>
+            {!view3d && <span className="min-w-10 text-center text-xs font-semibold tabular-nums">{Math.round(staticZoom * 100)}%</span>}
+              <button type="button" onClick={zoomInView} aria-label="Zoom in" className="grid size-9 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]"><ZoomIn aria-hidden="true" className="size-4" /></button>
           </div>
         </div>
 
-        <aside className="max-h-[40vh] min-h-0 overflow-y-auto border-t border-[#26283b] bg-[#10121f] p-4 md:max-h-none md:border-l md:border-t-0 md:p-5">
+        <ToolContext.Provider value={studio ? tool : null}>
+        <aside className={studio ? "order-3 shrink-0 border-t border-[#26283b] bg-[#10121f] p-4 md:p-5 lg:order-2 lg:min-h-0 lg:overflow-y-auto lg:border-r lg:border-t-0" : "max-h-[40vh] min-h-0 overflow-y-auto border-t border-[#26283b] bg-[#10121f] p-4 md:max-h-none md:border-l md:border-t-0 md:p-5"}>
           {school ? (
             <>
               <div className="mb-4">
@@ -1916,13 +2238,26 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
                   ["dob", "Date of birth"],
                   ["mobile", "Mobile number"],
                   ["address", "Address"],
-                ] as const).map(([key, label]) => (
+                ] as const).filter(([key]) => builtInShown(key, viewLayout, viewFields.length > 0)).map(([key, label]) => (
                   <label key={key} className="min-w-0 text-[11px] font-medium text-[#aeb0c4]">
                     {labels[key] ?? label}
                     <input value={raw[key]} placeholder={sample[key]} disabled={locked} onChange={(event) => updateDetail(key, event.target.value)} className={`${fieldClass} mt-1 disabled:opacity-60`} />
                   </label>
                 ))}
               </div>
+
+              {schoolFields.length > 0 && (
+                <div className="mt-5">
+                  <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[.12em] text-[#9a9a90]">School details (one time)</h3>
+                  <div className="grid grid-cols-2 gap-2.5">{schoolFields.map(customInput)}</div>
+                </div>
+              )}
+              {studentFields.length > 0 && (
+                <div className="mt-5">
+                  <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[.12em] text-[#9a9a90]">More student details</h3>
+                  <div className="grid grid-cols-2 gap-2.5">{studentFields.map(customInput)}</div>
+                </div>
+              )}
 
               <div className="mt-5">
                 <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[.12em] text-[#9a9a90]">Images</h3>
@@ -1931,7 +2266,7 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
                     ["photo", "Photo", Boolean(photoSrc)],
                     ["logo", "Logo", Boolean(common.logo)],
                     ["signature", "Signature", Boolean(common.signature)],
-                  ] as const).map(([key, label, added]) => (
+                  ] as const).filter(([key]) => (key === "photo" ? !viewLayout.parts?.photo?.hidden : key === "logo" ? !viewLayout.noLogo : !viewLayout.parts?.signature?.hidden)).map(([key, label, added]) => (
                     <label key={key} className="flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border border-[#34364a] bg-[#171927] px-2 py-3 text-center text-[11px] font-semibold text-[#d8d9eb] transition hover:border-[#8d4bff]">
                       <ImagePlus aria-hidden="true" className="size-5 text-[#c9a8ff]" />
                       {added ? `${label} added` : `Add ${label.toLowerCase()}`}
@@ -2095,7 +2430,7 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
                   <>
                     <PanelSection icon={<Palette aria-hidden="true" className="size-4" />} title="Start from a design" defaultOpen>
                       <p className="mb-3 text-[10px] leading-relaxed text-[#9699af]">Taiyar design chunein, phir apne hisaab se badlein. Chunne par colors aur element positions badal jaati hain.</p>
-                      <div className="mb-3 grid grid-cols-2 gap-2" role="group" aria-label="Card orientation">
+                      <div className="mb-3 grid grid-cols-2 gap-2 md:hidden" role="group" aria-label="Card orientation">
                         {([["Vertical", undefined], ["Horizontal", "h"]] as const).map(([label, o]) => (
                           <button key={label} type="button" aria-pressed={layout.o === o} onClick={() => setOrientation(o)} className={`rounded-xl border px-3 py-2 text-[11px] font-semibold ${layout.o === o ? "border-[#8d4bff] bg-[#1d1840] text-white" : "border-[#34364a] bg-[#171927] text-[#c9cade]"}`}>{label}</button>
                         ))}
@@ -2148,106 +2483,30 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
 
                     <PanelSection icon={<MousePointer2 aria-hidden="true" className="size-4" />} title="Card elements" defaultOpen forceOpen={Boolean(selExtra) || Boolean(selPartKey)}>
                       <p className="mb-3 text-[10px] leading-relaxed text-[#9699af]">Card par kisi bhi cheez ko click ya touch karke drag karein. Kone ke gol handle se size badlein. Neeche list se bhi element chun sakte hain. Shortcuts: arrow keys se hilayein (Shift = 10px), Delete se hatayein, Ctrl+Z / Ctrl+Shift+Z se undo / redo, Alt dabakar drag karne par snap band.</p>
-                      {selPartKey && (() => {
-                        const key = selPartKey;
-                        const adj = layout.parts?.[key];
-                        const field = PART_FIELD[key];
-                        const hidden = Boolean(adj?.hidden);
-                        const isText = key !== "photo";
-                        return (
-                          <div className="mb-3 space-y-2.5 rounded-xl border border-[#34364a] bg-[#171927] p-3">
-                            <div className="flex items-center justify-between gap-2">
-                              <p className="text-[11px] font-bold text-[#f1f0fa]">{labelOf(key)}</p>
-                              <div className="flex gap-1.5">
-                                <button type="button" onClick={() => patchPart(key, { locked: !adj?.locked })} className="flex items-center gap-1 rounded-lg border border-[#34364a] bg-[#10121f] px-2 py-1 text-[11px] font-semibold text-[#d8d9eb] hover:bg-[#24263a]">{adj?.locked ? <Lock aria-hidden="true" className="size-3.5" /> : <Unlock aria-hidden="true" className="size-3.5" />}{adj?.locked ? "Unlock" : "Lock"}</button>
-                                <button type="button" onClick={() => patchPart(key, { hidden: !hidden })} className="flex items-center gap-1 rounded-lg border border-[#34364a] bg-[#10121f] px-2 py-1 text-[11px] font-semibold text-[#d8d9eb] hover:bg-[#24263a]">{hidden ? <Eye aria-hidden="true" className="size-3.5" /> : <EyeOff aria-hidden="true" className="size-3.5" />}{hidden ? "Show" : "Hide"}</button>
-                                <button type="button" onClick={() => resetPart(key)} className="flex items-center gap-1 rounded-lg border border-[#34364a] bg-[#10121f] px-2 py-1 text-[11px] font-semibold text-[#d8d9eb] hover:bg-[#24263a]"><RotateCcw aria-hidden="true" className="size-3.5" /> Reset</button>
-                              </div>
-                            </div>
-                            {field && (
-                              <label className="block text-[11px] font-medium text-[#aeb0c4]">Text
-                                <input value={raw[field]} placeholder={sample[field]} onChange={(event) => updateDetail(field, event.target.value)} className={`${fieldClass} mt-1`} />
-                                {field !== "school" && field !== "place" && field !== "session" && <span className="mt-1 block text-[10px] font-normal text-[#9699af]">Sample text hai, customer apni details bharega.</span>}
-                              </label>
-                            )}
-                            <label className="block text-[11px] font-medium text-[#aeb0c4]">Size ({Math.round((adj?.s ?? 1) * 100)}%)
-                              <input type="range" min={Math.round(PART_SCALE[0] * 100)} max={Math.round(PART_SCALE[1] * 100)} value={Math.round((adj?.s ?? 1) * 100)} onChange={(event) => patchPart(key, { s: Number(event.target.value) / 100 })} className="mt-1 w-full accent-[#8d4bff]" />
-                            </label>
-                            <label className="block text-[11px] font-medium text-[#aeb0c4]">Rotate ({adj?.rot ?? 0}°)
-                              <input type="range" min={-180} max={180} step={1} value={adj?.rot ?? 0} onChange={(event) => patchPart(key, { rot: Number(event.target.value) })} className="mt-1 w-full accent-[#8d4bff]" />
-                            </label>
-                            {key === "photo" && (
-                              <div>
-                                <p className="mb-1 text-[11px] font-medium text-[#aeb0c4]">Photo shape</p>
-                                <div className="grid grid-cols-3 gap-1.5">
-                                  {([["Square", 0], ["Rounded", undefined], ["Round", 100]] as const).map(([label, value]) => (
-                                    <ToggleButton key={label} active={adj?.radius === value} onClick={() => patchPart(key, { radius: value })}>{label}</ToggleButton>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                            {(() => { const b = partBounds[key]; const moved = Boolean(adj && (adj.dx || adj.dy || adj.s !== 1)); return b && moved && (b.x < SAFE_MARGIN || b.y < SAFE_MARGIN || b.x + b.w > CARD_WIDTH - SAFE_MARGIN || b.y + b.h > CARD_HEIGHT - SAFE_MARGIN) ? <p className="rounded-lg border border-amber-900/70 bg-amber-950/50 p-2 text-[10px] leading-relaxed text-amber-200">Ye element card ke kinare (safe margin) ke paas hai, print mein kat sakta hai.</p> : null; })()}
-                            {isText && <ColorField label={key === "class" ? "Badge color" : "Color"} value={adj?.color ?? partDefaultColor(key, style)} onChange={(v) => patchPart(key, { color: v })} />}
-                            <div>
-                              <p className="mb-1 text-[11px] font-medium text-[#aeb0c4]">Move (fine tune)</p>
-                              <div className="grid w-[132px] grid-cols-3 gap-1">
-                                <span />
-                                <button type="button" aria-label="Up" onClick={() => nudgePart(key, 0, -4)} className="grid h-8 place-items-center rounded-lg border border-[#34364a] bg-[#10121f] hover:bg-[#24263a]"><ArrowUp aria-hidden="true" className="size-4" /></button>
-                                <span />
-                                <button type="button" aria-label="Left" onClick={() => nudgePart(key, -4, 0)} className="grid h-8 place-items-center rounded-lg border border-[#34364a] bg-[#10121f] hover:bg-[#24263a]"><ArrowLeft aria-hidden="true" className="size-4" /></button>
-                                <button type="button" aria-label="Down" onClick={() => nudgePart(key, 0, 4)} className="grid h-8 place-items-center rounded-lg border border-[#34364a] bg-[#10121f] hover:bg-[#24263a]"><ArrowDown aria-hidden="true" className="size-4" /></button>
-                                <button type="button" aria-label="Right" onClick={() => nudgePart(key, 4, 0)} className="grid h-8 place-items-center rounded-lg border border-[#34364a] bg-[#10121f] hover:bg-[#24263a]"><ArrowRight aria-hidden="true" className="size-4" /></button>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })()}
+                      {!studio && partProps}
                       <div className="grid grid-cols-2 gap-2">
                         <button type="button" onClick={addExtraText} className="flex items-center justify-center gap-2 rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2.5 text-[11px] font-semibold text-[#d8d9eb] transition hover:border-[#8d4bff] hover:bg-[#24263a]"><TypeIcon aria-hidden="true" className="size-4 text-[#c9a8ff]" /> Add text</button>
                         <button type="button" onClick={() => extraImgInput.current?.click()} className="flex items-center justify-center gap-2 rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2.5 text-[11px] font-semibold text-[#d8d9eb] transition hover:border-[#8d4bff] hover:bg-[#24263a]"><ImagePlus aria-hidden="true" className="size-4 text-[#c9a8ff]" /> Add image</button>
                       </div>
                       <input ref={extraImgInput} type="file" accept="image/*" className="sr-only" onChange={(event) => { void addExtraImage(event.target.files?.[0]); event.target.value = ""; }} />
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <button type="button" onClick={addLogoElement} className="flex items-center justify-center gap-2 rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2.5 text-[11px] font-semibold text-[#d8d9eb] transition hover:border-[#8d4bff] hover:bg-[#24263a]"><ImagePlus aria-hidden="true" className="size-4 text-[#c9a8ff]" /> {layout.noLogo ? "+ Logo" : "Logo"}</button>
+                        <button type="button" onClick={addSignatureElement} className="flex items-center justify-center gap-2 rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2.5 text-[11px] font-semibold text-[#d8d9eb] transition hover:border-[#8d4bff] hover:bg-[#24263a]"><ImagePlus aria-hidden="true" className="size-4 text-[#c9a8ff]" /> {layout.parts?.signature?.hidden ? "+ Signature" : "Signature"}</button>
+                      </div>
+                      <p className="mt-1 text-[10px] leading-relaxed text-[#9699af]">Logo / signature card par laakar drag se jagah set karein. Jo card par hain, unka upload option school / student ko form mein milta hai (Images section).</p>
+                      <p className="mb-2 mt-3 text-[11px] font-semibold text-[#d8d9eb]">Customer input fields</p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button type="button" onClick={() => addInputField("text")} className="rounded-xl border border-[#22c55e]/50 bg-[#171927] px-3 py-2.5 text-[11px] font-semibold text-[#d8d9eb] transition hover:bg-[#24263a]">+ Text input</button>
+                        <button type="button" onClick={() => addInputField("photo")} className="rounded-xl border border-[#22c55e]/50 bg-[#171927] px-3 py-2.5 text-[11px] font-semibold text-[#d8d9eb] transition hover:bg-[#24263a]">+ Photo input</button>
+                      </div>
+                      <p className="mt-1 text-[10px] leading-relaxed text-[#9699af]">Hare dashed box card par fixed nahi honge; customer / student unki value bharega. Fixed text, logo, shapes pehle ki tarah background mein judte hain.</p>
                       {selEl === "logo" && <p className="mt-2 text-[10px] text-[#9699af]">Logo chuna hai: drag karke move karein, handle se size badlein. Logo upload neeche &quot;Logo &amp; signature&quot; mein hai.</p>}
                       <div className="mt-2 grid grid-cols-3 gap-1.5">
                         {([["Line", () => addShape(150, Math.round(CARD_HEIGHT * 0.69), 700, 8)], ["Strip", () => addShape(0, CARD_HEIGHT - 85, CARD_WIDTH, 85)], ["Box", () => addShape(300, 650, 400, 250, 8)], ["Circle", () => addShape(400, 650, 200, 200, 50)], ["QR code", () => void addQr()]] as const).map(([label, run]) => (
                           <button key={label} type="button" onClick={run} className="rounded-xl border border-[#34364a] bg-[#171927] px-2 py-2 text-[11px] font-semibold text-[#d8d9eb] hover:bg-[#24263a]">+ {label}</button>
                         ))}
                       </div>
-                      {selExtra && (
-                        <div className="mt-3 space-y-2.5 rounded-xl border border-[#34364a] bg-[#171927] p-3">
-                          <p className="text-[10px] font-semibold uppercase tracking-[.12em] text-[#c9a8ff]">Selected {selExtra.type === "text" ? "text" : "image"}</p>
-                          {selExtra.type === "text" ? (
-                            <>
-                              <textarea value={selExtra.text ?? ""} onChange={(event) => patchExtra(selExtra.id, { text: event.target.value })} rows={2} aria-label="Text" className={fieldClass} />
-                              <label className="block text-[11px] font-medium text-[#aeb0c4]">Size ({selExtra.size ?? 40})<input type="range" min={20} max={200} value={selExtra.size ?? 40} onChange={(event) => patchExtra(selExtra.id, { size: Number(event.target.value) })} className="mt-1 w-full accent-[#8d4bff]" /></label>
-                              <ColorField label="Color" value={selExtra.color ?? "#1b1d2e"} onChange={(v) => patchExtra(selExtra.id, { color: v })} />
-                              <div className="grid grid-cols-4 gap-1.5">
-                                <ToggleButton active={!!selExtra.bold} onClick={() => patchExtra(selExtra.id, { bold: !selExtra.bold })}><Bold aria-hidden="true" className="size-4" /></ToggleButton>
-                                {(["left", "center", "right"] as const).map((a) => <ToggleButton key={a} active={selExtra.align === a} onClick={() => patchExtra(selExtra.id, { align: a })}><span className="text-[10px] font-bold">{a[0].toUpperCase()}</span></ToggleButton>)}
-                              </div>
-                            </>
-                          ) : (
-                            <label className="block text-[11px] font-medium text-[#aeb0c4]">Round corners ({selExtra.radius ?? 0}%)<input type="range" min={0} max={50} value={selExtra.radius ?? 0} onChange={(event) => patchExtra(selExtra.id, { radius: Number(event.target.value) })} className="mt-1 w-full accent-[#8d4bff]" /></label>
-                          )}
-                          {selExtra.kind === "shape" && <ColorField label="Shape color" value={selExtra.color ?? "#5e19ff"} onChange={(v) => patchExtra(selExtra.id, { color: v, src: solid(v) })} />}
-                          {selExtra.kind === "qr" && <label className="block text-[11px] font-medium text-[#aeb0c4]">QR text / link<input value={selExtra.text ?? ""} onChange={(event) => changeQr(selExtra.id, event.target.value)} className={`${fieldClass} mt-1`} /></label>}
-                          {selExtra.type === "image" && (["w", "h"] as const).map((side) => (
-                            <label key={side} className="block text-[11px] font-medium text-[#aeb0c4]">{side === "w" ? "Width" : "Height"} ({selExtra[side]})
-                              <input type="range" min={6} max={side === "w" ? CARD_WIDTH : CARD_HEIGHT} value={selExtra[side]} onChange={(event) => { const n = Number(event.target.value); patchExtra(selExtra.id, selExtra.kind === "qr" ? { w: Math.min(n, CARD_WIDTH), h: Math.min(n, CARD_WIDTH) } : { [side]: n }); }} className="mt-1 w-full accent-[#8d4bff]" />
-                            </label>
-                          ))}
-                          <div className="grid grid-cols-3 gap-1.5">
-                            {([["Left", { x: SAFE_MARGIN }], ["Center", { x: Math.round((CARD_WIDTH - selExtra.w) / 2) }], ["Right", { x: CARD_WIDTH - SAFE_MARGIN - selExtra.w }]] as const).map(([label, pos]) => (
-                              <button key={label} type="button" onClick={() => patchExtra(selExtra.id, pos)} className="rounded-xl border border-[#34364a] px-2 py-1.5 text-[11px] text-[#d8d9eb] hover:bg-[#24263a]">{label}</button>
-                            ))}
-                          </div>
-                          <button type="button" onClick={() => duplicateExtra(selExtra)} className="w-full rounded-xl border border-[#34364a] px-3 py-2 text-[11px] font-semibold text-[#d8d9eb] hover:bg-[#24263a]">Duplicate</button>
-                          <div className="grid grid-cols-2 gap-2">
-                            <button type="button" onClick={() => extraFront(selExtra.id)} className="rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2 text-[11px] font-semibold text-[#d8d9eb] hover:bg-[#24263a]">Bring to front</button>
-                            <button type="button" onClick={() => removeExtra(selExtra.id)} className="flex items-center justify-center gap-1.5 rounded-xl border border-red-900/70 bg-red-950/40 px-3 py-2 text-[11px] font-semibold text-red-300 hover:bg-red-950/70"><Trash2 aria-hidden="true" className="size-3.5" /> Delete</button>
-                          </div>
-                        </div>
-                      )}
+                      {!studio && extraProps}
                     </PanelSection>
                     <PanelSection icon={<Layers aria-hidden="true" className="size-4" />} title="Layers">
                       <p className="mb-2 text-[10px] leading-relaxed text-[#9699af]">Upar wala element card par sabse upar dikhta hai. Naam dabakar chunein, aankh se hide karein, taale se lock karein.</p>
@@ -2281,6 +2540,10 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
                       </label>
                     ))}
                   </div>
+                  <label className="mt-2.5 flex items-start gap-2 text-[11px] font-medium text-[#d8d9eb]">
+                    <input type="checkbox" className="mt-0.5 accent-[#8d4bff]" checked={Boolean(layout.fixedSchool)} disabled={!layout.fixedSchool && (!shared.school.trim() || shared.school === "YOUR SCHOOL")} onChange={(event) => { const on = event.target.checked; setLayout((l) => ({ ...l, fixedSchool: on })); }} />
+                    School name pehle se add hai (student ko submit karne ki zarurat nahi)
+                  </label>
                   <p className="mt-2.5 text-[10px] leading-relaxed text-[#9699af]">Student ka naam, class, photo jaisa data customer bharega. Preview mein sirf sample dikh raha hai.</p>
                   <div className="mt-2.5 grid grid-cols-2 gap-2">
                     <button type="button" onClick={() => (Object.entries(LONG_SAMPLE) as [keyof CardDetails, string][]).forEach(([k, v]) => updateDetail(k, v))} className="rounded-xl border border-[#34364a] bg-[#171927] px-2 py-2 text-[11px] font-semibold text-[#d8d9eb] hover:bg-[#24263a]">Lamba text test</button>
@@ -2343,7 +2606,7 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
                       <input type="range" min={LAYOUT_LIMITS[key][0]} max={key === "x" && horizontal ? 1505 : LAYOUT_LIMITS[key][1]} value={layout[key]} onChange={(event) => setLayout((l) => ({ ...l, [key]: Number(event.target.value) }))} className="mt-1 w-full accent-[#8d4bff]" />
                     </label>
                   ))}
-                  <button type="button" onClick={() => setLayout((l) => ({ ...(l.o === "h" ? DEFAULT_LAYOUT_H : DEFAULT_LAYOUT), sector: l.sector, square: l.square, noLogo: l.noLogo, parts: l.parts }))} className="mt-2 text-[11px] font-semibold text-[#c9a8ff] hover:underline">Reset logo position</button>
+                  <button type="button" onClick={() => setLayout((l) => ({ ...(l.o === "h" ? DEFAULT_LAYOUT_H : DEFAULT_LAYOUT), sector: l.sector, square: l.square, noLogo: l.noLogo, fixedSchool: l.fixedSchool, parts: l.parts }))} className="mt-2 text-[11px] font-semibold text-[#c9a8ff] hover:underline">Reset logo position</button>
                 </PanelSection>
               </div>
 
@@ -2356,6 +2619,25 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
           {notice && <p role="status" className="mt-4 rounded-xl border border-emerald-900/70 bg-emerald-950/50 p-3 text-xs text-emerald-200">{notice}</p>}
           {error && <p role="alert" className="mt-4 rounded-xl border border-red-900/70 bg-red-950/50 p-3 text-xs text-red-200">{error}</p>}
         </aside>
+        </ToolContext.Provider>
+        {studio && (
+          <aside aria-label="Selected item settings" className="order-4 shrink-0 border-t border-[#26283b] bg-[#10121f] p-4 lg:min-h-0 lg:overflow-y-auto lg:border-l lg:border-t-0">
+            <h2 className="mb-3 text-sm font-bold">{selPartKey ? labelOf(selPartKey) : selExtra ? "Selected item" : selEl === "logo" ? "Logo" : "Properties"}</h2>
+            {partProps}
+            {extraProps}
+            {selEl === "logo" && (
+              <div className="space-y-3">
+                {([["x", "Left ↔ Right"], ["y", "Up ↕ Down"], ["r", "Size"]] as const).map(([key, label]) => (
+                  <label key={key} className="block text-[11px] font-medium text-[#aeb0c4]">{label}
+                    <input type="range" className="mt-1 w-full accent-[#8d4bff]" min={LAYOUT_LIMITS[key][0]} max={key === "x" && horizontal ? 1505 : LAYOUT_LIMITS[key][1]} value={layout[key]} onChange={(event) => setLayout((l) => ({ ...l, [key]: Number(event.target.value) }))} />
+                  </label>
+                ))}
+                <button type="button" onClick={() => setLayout((l) => ({ ...l, noLogo: !l.noLogo }))} className="w-full rounded-xl border border-[#34364a] bg-[#171927] py-2 text-xs font-semibold">{layout.noLogo ? "Show logo" : "Hide logo"}</button>
+              </div>
+            )}
+            {!selPartKey && !selExtra && selEl !== "logo" && <p className="text-[11px] leading-relaxed text-[#9699af]">Card par photo, naam ya kisi bhi cheez par click karein. Uski settings yahan dikhengi.</p>}
+          </aside>
+        )}
       </div>
       {nameDialog && (
         <div className="fixed inset-0 z-[70] grid place-items-center bg-black/60 p-4" onClick={() => setNameDialog(false)}>
@@ -2380,10 +2662,18 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
 const STATUS_SHORT: Record<OrderStatus, string> = { awaiting: "Reopen for customer", submitted: "Data received", printing: "Printing", delivered: "Delivered" };
 
 /* collapsible section used in the "Design card" panel */
+const TOOLS = [["templates", "Templates", Palette], ["background", "Background", Upload], ["elements", "Elements", MousePointer2], ["text", "Text", TypeIcon], ["colors", "Colors", Paintbrush], ["logo", "Logo", ImagePlus], ["layers", "Layers", Layers]] as const;
+type ToolKey = (typeof TOOLS)[number][0];
+const SECTION_TOOL: Record<string, ToolKey> = { "Start from a design": "templates", "Background design": "background", "Card elements": "elements", "Card text": "text", "Font & text style": "text", Colors: "colors", "Logo & signature": "logo", Layers: "layers" };
+const ToolContext = createContext<ToolKey | null>(null);
+
 function PanelSection({ icon, title, defaultOpen = false, forceOpen = false, children }: { icon: ReactNode; title: string; defaultOpen?: boolean; forceOpen?: boolean; children: ReactNode }) {
+  const tool = useContext(ToolContext);
   const [open, setOpen] = useState(defaultOpen);
   const [prevForce, setPrevForce] = useState(forceOpen);
   if (forceOpen !== prevForce) { setPrevForce(forceOpen); if (forceOpen) setOpen(true); } // selected element => section khul jaye
+  // studio layout: left rail se chuna hua section hi dikhta hai, hamesha khula
+  if (tool) return SECTION_TOOL[title] === tool ? <section><h3 className="mb-3 text-sm font-bold text-[#f1f0fa]">{title}</h3>{children}</section> : null;
   return (
     <section className="overflow-hidden rounded-xl border border-[#26283b] bg-[#12142200]">
       <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex w-full items-center gap-3 px-3.5 py-3 text-left">
@@ -2500,6 +2790,18 @@ export async function buildOrderPdf(order: PublicOrder, only?: string[]): Promis
     tryLoad(order.common.logoUrl ?? order.template.logoUrl),
     tryLoad(order.common.signatureUrl ?? order.template.signatureUrl),
   ]);
+  // template ke input fields: school wali values ek baar, student wali har card par
+  const fields = order.template.fields ?? [];
+  const fieldPhotos = async (list: Extra[], values: Record<string, string>) => {
+    const out: Record<string, HTMLImageElement> = {};
+    for (const f of list) {
+      const image = f.input?.kind === "photo" && values[f.id] ? await tryLoad(values[f.id]) : undefined;
+      if (image) out[f.id] = image;
+    }
+    return out;
+  };
+  const schoolValues = order.common.custom ?? {};
+  const schoolPhotos = await fieldPhotos(fields.filter((f) => f.input?.scope === "school"), schoolValues);
   let missingPhotos = 0;
   const list = only ? order.students.filter((student) => only.includes(student.id)) : order.students;
   for (const [index, student] of list.entries()) {
@@ -2510,7 +2812,12 @@ export async function buildOrderPdf(order: PublicOrder, only?: string[]): Promis
       name: student.name, className: student.className, father: student.father, mother: student.mother,
       dob: student.dob, mobile: student.mobile, address: student.address,
     };
-    drawCard(context, details, { background, photo, logo, signature }, true, order.template.layout, order.template.style ?? DEFAULT_STYLE);
+    drawCard(context, details, { background, photo, logo, signature: (await tryLoad(student.signatureUrl ?? null)) ?? signature }, true, order.template.layout, order.template.style ?? DEFAULT_STYLE);
+    if (fields.length) {
+      const studentValues = student.custom ?? {};
+      const studentPhotos = await fieldPhotos(fields.filter((f) => f.input?.scope !== "school"), studentValues);
+      drawFields(context, fields, { ...schoolValues, ...studentValues }, { ...schoolPhotos, ...studentPhotos });
+    }
     if (index > 0) pdf.addPage(page, flat ? "landscape" : "portrait");
     pdf.addImage(canvas.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, page[0], page[1]);
     await new Promise((resolve) => window.setTimeout(resolve, 0));

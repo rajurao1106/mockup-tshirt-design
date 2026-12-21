@@ -68,6 +68,7 @@ export default function DemoShell({ children }: { children: React.ReactNode }) {
   const hidePill = (usePathname() ?? "").startsWith("/mockups/organization"); // ID card workspace par timer pill nahi dikhti
   const [session, setSession] = useState<State>({ status: "loading" });
   const [ended, setEnded] = useState(false);
+  const [full, setFull] = useState(false); // full access domain: timer pill nahi
   const [now, setNow] = useState(0);
 
   useEffect(() => {
@@ -77,8 +78,9 @@ export default function DemoShell({ children }: { children: React.ReactNode }) {
         if (!r.ok) throw new Error(`session ${r.status}`);
         return r.json();
       })
-      .then((d: { status?: string; remainingMs?: number }) => {
+      .then((d: { status?: string; remainingMs?: number; full?: boolean }) => {
         if (cancelled) return;
+        setFull(Boolean(d.full));
         if (d.status === "active" && typeof d.remainingMs === "number") {
           setSession({ status: "active", expiresAt: Date.now() + d.remainingMs });
           return;
@@ -120,7 +122,7 @@ export default function DemoShell({ children }: { children: React.ReactNode }) {
   return (
     <>
       {children}
-      {!hidePill && <div className={`fixed bottom-3 right-3 z-50 flex items-center gap-2 rounded-full py-1.5 pl-3 pr-1.5 text-xs font-semibold text-white shadow-lg ${low || viewOnly ? "bg-[#ff7a00]" : "bg-[#0b1f4d]"}`}>
+      {!hidePill && !full && <div className={`fixed bottom-3 right-3 z-50 flex items-center gap-2 rounded-full py-1.5 pl-3 pr-1.5 text-xs font-semibold text-white shadow-lg ${low || viewOnly ? "bg-[#ff7a00]" : "bg-[#0b1f4d]"}`}>
         <Clock className="size-3.5" aria-hidden="true" />
         <span aria-live="off" className="tabular-nums">{viewOnly ? "Demo ended · view only" : `Demo · ${formatLeft(left)} left`}</span>
         <Link href="/" className="rounded-full bg-white/20 px-3 py-1 hover:bg-white/30">Website</Link>

@@ -53,10 +53,12 @@ export const schoolApi = (token: string) => {
   const url = `/api/idcard/public/${token}`;
   return {
     load: () => call<{ order: PublicOrder }>(url, { cache: "no-store" }),
-    saveStudent: (student: Record<string, unknown>, photo: string | null, shared: Shared) =>
-      call<{ student: StoredStudent }>(url, json({ action: "saveStudent", student, photo, shared })),
+    saveStudent: (student: Record<string, unknown>, photo: string | null, shared: Shared, customPhotos: Record<string, string> = {}, commonCustom: Record<string, string> = {}) =>
+      call<{ student: StoredStudent }>(url, json({ action: "saveStudent", student, photo, shared, customPhotos, commonCustom })),
+    setCustom: (fieldId: string, value: string) => call<{ value: string }>(url, json({ action: "setCustom", fieldId, value })),
     deleteStudent: (studentId: string) => call<{ ok: true }>(url, json({ action: "deleteStudent", studentId })),
     setImage: (kind: "logo" | "signature", data: string) => call<{ url: string }>(url, json({ action: "setImage", kind, data })),
+    studentLink: () => call<{ path: string }>(url, json({ action: "studentLink" })),
     submit: () => call<{ ok: true }>(url, json({ action: "submit" })),
   };
 };

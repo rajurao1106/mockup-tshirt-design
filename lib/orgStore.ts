@@ -2,6 +2,7 @@ import { useMemo, useSyncExternalStore } from "react";
 
 /* Organizations aur templates browser ki localStorage me save hote hain */
 import type { CardStyle, LogoLayout } from "./idcardTypes";
+import type { Extra } from "./orgRender";
 
 // ID Card Designer me "Save template" se bana design (Create Template panel)
 export type Template = {
@@ -13,6 +14,7 @@ export type Template = {
   signature: string | null;
   layout: LogoLayout;
   style: CardStyle;
+  fields?: Extra[];             // customer input fields (purane templates mein nahi hote)
   thumb: string;                // chhota preview image
   createdAt: number;
 };

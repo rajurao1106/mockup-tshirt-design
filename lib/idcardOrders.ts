@@ -2,6 +2,7 @@ import { isSector } from "./sectorFields";
 import { randomBytes } from "node:crypto";
 import { getJSON, getMany, hDel, hGetAll, hSet, sAdd, sMembers, setJSON } from "./store";
 import { saveDataUrl } from "./files";
+import type { Extra } from "./orgRender";
 import {
   BG_KINDS, DEFAULT_LAYOUT, DEFAULT_STYLE, FONT_STACKS, LAYOUT_LIMITS, PART_KEYS, PART_SCALE, STATUSES, type BgKind, type PartAdj, type PartKey, type CardStyle, type FontKey, type LogoLayout, type Order, type OrderStatus, type OrderSummary,
   type OrderWithStudents, type PublicOrder, type Shared, type StoredStudent,
@@ -34,6 +35,7 @@ export function cleanLayout(input: unknown): LogoLayout {
     ...(v.o === "h" ? { o: "h" as const } : {}),
     ...(v.square === true ? { square: true } : {}),
     ...(v.noLogo === true ? { noLogo: true } : {}),
+    ...(v.fixedSchool === true ? { fixedSchool: true } : {}),
     ...(isSector(v.sector) ? { sector: v.sector } : {}),
   };
 }
@@ -93,9 +95,51 @@ export function cleanShared(input: unknown, fallback?: Shared): Shared {
   };
 }
 
+const MAX_FIELDS = 20;
+
+// Template ke customer-input fields ko saaf karta hai: pakki id, unique label, safe numbers
+export function cleanFields(input: unknown): Extra[] {
+  if (!Array.isArray(input)) return [];
+  const ids = new Set<string>();
+  const labels = new Set<string>();
+  const out: Extra[] = [];
+  for (const raw of input.slice(0, MAX_FIELDS)) {
+    if (!raw || typeof raw !== "object") continue;
+    const v = raw as Record<string, unknown>;
+    const spec = v.input && typeof v.input === "object" ? (v.input as Record<string, unknown>) : null;
+    if (!spec) continue;
+    const id = typeof v.id === "string" && /^[A-Za-z0-9_-]{1,24}$/.test(v.id) ? v.id : "";
+    const label = text(spec.label, 40);
+    if (!id || !label || ids.has(id) || labels.has(label.toLowerCase())) continue;
+    ids.add(id);
+    labels.add(label.toLowerCase());
+    const kind = spec.kind === "photo" ? "photo" : "text";
+    const sample = text(spec.sample, 60);
+    const base: Extra = {
+      id,
+      type: kind === "photo" ? "image" : "text",
+      x: clamp(v.x, [-200, 1800], 0), y: clamp(v.y, [-200, 1800], 0),
+      w: clamp(v.w, [20, 1585], 400), h: kind === "photo" ? clamp(v.h, [20, 1585], 400) : 0,
+      input: { label, kind, scope: spec.scope === "school" ? "school" : "student", ...(spec.required === true ? { required: true } : {}), ...(sample ? { sample } : {}) },
+    };
+    if (kind === "photo") {
+      base.kind = "photo";
+      base.radius = clamp(v.radius, [0, 50], 0);
+    } else {
+      base.text = typeof v.text === "string" ? v.text.replace(/[\r\n]+/g, " ").slice(0, 60) : "";
+      base.size = clamp(v.size, [14, 200], 40);
+      base.color = hex(v.color, "#1b1d2e");
+      base.bold = flag(v.bold, true);
+      base.align = v.align === "center" || v.align === "right" ? v.align : "left";
+    }
+    out.push(base);
+  }
+  return out;
+}
+
 export async function createOrder(input: {
   label: unknown; owner: { name?: string; mobile?: string };
-  background?: unknown; logo?: unknown; signature?: unknown; layout?: unknown; shared?: unknown; style?: unknown;
+  background?: unknown; logo?: unknown; signature?: unknown; layout?: unknown; shared?: unknown; style?: unknown; fields?: unknown;
 }): Promise<Order> {
   const id = randomBytes(16).toString("base64url");
   const now = Date.now();
@@ -113,8 +157,8 @@ export async function createOrder(input: {
     createdAt: now,
     updatedAt: now,
     status: "awaiting",
-    template: { backgroundUrl, logoUrl, signatureUrl, layout: cleanLayout(input.layout), style: cleanStyle(input.style) },
-    common: { ...shared, logoUrl: null, signatureUrl: null },
+    template: { backgroundUrl, logoUrl, signatureUrl, layout: cleanLayout(input.layout), style: cleanStyle(input.style), fields: cleanFields(input.fields) },
+    common: { ...shared, logoUrl: null, signatureUrl: null, custom: {} },
   };
   await setJSON(orderKey(id), order);
   await sAdd(INDEX, id);
@@ -153,7 +197,7 @@ async function editableOrder(id: string) {
   return order;
 }
 
-export async function saveStudent(id: string, input: Record<string, unknown>, photoData: unknown, shared: unknown) {
+export async function saveStudent(id: string, input: Record<string, unknown>, photoData: unknown, shared: unknown, customPhotos?: unknown, commonCustom?: unknown) {
   const order = await editableOrder(id);
   const sid = input.id;
   if (typeof sid !== "string" || !/^[A-Za-z0-9_-]{6,48}$/.test(sid)) throw new OrderError("Invalid student id.");
@@ -165,14 +209,39 @@ export async function saveStudent(id: string, input: Record<string, unknown>, ph
   if (!previous && existing.length >= MAX_STUDENTS) throw new OrderError(`Maximum ${MAX_STUDENTS} students per order.`);
 
   const photoUrl = photoData ? await saveDataUrl(photoData, id) : previous?.photoUrl ?? null;
+  const signatureUrl = input.signature ? await saveDataUrl(input.signature, id) : previous?.signatureUrl ?? null;
+
+  // Template ke "Each student" input fields: sirf wahi ids save hoti hain jo template mein hain (hatayi hui field apne aap gayab)
+  const fields = order.template.fields ?? [];
+  const given = (input.custom && typeof input.custom === "object" ? input.custom : {}) as Record<string, unknown>;
+  const photos = (customPhotos && typeof customPhotos === "object" ? customPhotos : {}) as Record<string, unknown>;
+  const custom: Record<string, string> = {};
+  for (const f of fields) {
+    const spec = f.input;
+    if (!spec || spec.scope === "school") continue;
+    let value = "";
+    if (spec.kind === "photo") value = photos[f.id] ? await saveDataUrl(photos[f.id], id) : previous?.custom?.[f.id] ?? "";
+    else value = text(given[f.id], 200);
+    if (spec.required && !value) throw new OrderError(`${spec.label} is required.`);
+    if (value) custom[f.id] = value;
+  }
+  // "School (once)" text fields school form ke saath aate hain (photo wale setCommonCustom se)
+  if (commonCustom && typeof commonCustom === "object") {
+    const incoming = commonCustom as Record<string, unknown>;
+    const next = { ...order.common.custom };
+    for (const f of fields) if (f.input?.scope === "school" && f.input.kind === "text" && f.id in incoming) next[f.id] = text(incoming[f.id], 200);
+    order.common.custom = next;
+  }
+
   const student: StoredStudent = {
-    id: sid, name, photoUrl, updatedAt: Date.now(),
+    id: sid, name, photoUrl, signatureUrl, custom, updatedAt: Date.now(),
     className: text(input.className, 30), father: text(input.father, 80), mother: text(input.mother, 80),
     dob: text(input.dob, 20), mobile: text(input.mobile, 20), address: text(input.address, 200),
   };
   await hSet(studentsKey(id), sid, student);
   if (shared) {
-    order.common = { ...order.common, ...cleanShared(shared, order.common) };
+    const fixed = order.template.layout.fixedSchool ? { school: order.common.school } : {};
+    order.common = { ...order.common, ...cleanShared(shared, order.common), ...fixed };
   }
   if (order.status === "submitted") order.editedAfterSubmitAt = Date.now();
   order.updatedAt = Date.now();
@@ -201,10 +270,29 @@ export async function setCommonImage(id: string, kind: unknown, data: unknown) {
   return url;
 }
 
+export async function setCommonCustom(id: string, fieldId: unknown, value: unknown) {
+  const order = await editableOrder(id);
+  const field = (order.template.fields ?? []).find((f) => f.id === fieldId && f.input?.scope === "school");
+  if (!field?.input) throw new OrderError("Invalid field.");
+  let stored: string;
+  if (field.input.kind === "photo") {
+    if (!value) throw new OrderError(`${field.input.label} image is required.`);
+    stored = await saveDataUrl(value, id);
+  } else stored = text(value, 200);
+  order.common.custom = { ...order.common.custom, [field.id]: stored };
+  if (order.status === "submitted") order.editedAfterSubmitAt = Date.now();
+  order.updatedAt = Date.now();
+  await setJSON(orderKey(id), order);
+  return stored;
+}
+
 export async function submitOrder(id: string) {
   const order = await editableOrder(id);
   if (order.status === "submitted") return;
   if (!(await hGetAll(studentsKey(id))).length) throw new OrderError("Add at least one student before submitting.");
+  for (const f of order.template.fields ?? []) {
+    if (f.input?.scope === "school" && f.input.required && !order.common.custom?.[f.id]) throw new OrderError(`${f.input.label} is required.`);
+  }
   order.status = "submitted";
   order.submittedAt = order.updatedAt = Date.now();
   await setJSON(orderKey(id), order);

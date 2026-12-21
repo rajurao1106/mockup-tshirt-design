@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { generateTryOn } from "@/lib/tryonProvider";
 import { clientIp, rateLimit } from "@/lib/rateLimit";
 import { demoFromCookieHeader } from "@/lib/demoSession";
+import { fullAccessDomain } from "@/lib/fullAccess";
 
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const MAX_REQUEST_SIZE = 11 * 1024 * 1024;
@@ -28,7 +29,7 @@ function matchesImageSignature(bytes: Uint8Array, type: string) {
 }
 
 export async function POST(request: Request) {
-  if (demoFromCookieHeader(request.headers.get("cookie")).status !== "active") {
+  if (!fullAccessDomain(request.headers) && demoFromCookieHeader(request.headers.get("cookie")).status !== "active") {
     return NextResponse.json({ error: "Your demo session has ended. Please contact us to continue." }, { status: 401 });
   }
   const contentLength = Number(request.headers.get("content-length") ?? 0);
