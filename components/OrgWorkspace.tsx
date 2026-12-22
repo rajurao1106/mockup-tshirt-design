@@ -44,12 +44,20 @@ export default function OrgWorkspace({ orgType }: { orgType: string }) {
   const Icon = ORG_ICONS[type.id as OrgTypeId];
   const dark = useTheme() === "dark";
   const [data, update] = useOrgData();
-  const [panelOpen, setPanelOpen] = useState(false);
   const [selId, setSelId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
   const [modal, setModal] = useState(false);
-  const [creating, setCreating] = useState(false);
+  // "Create Template" URL (#create) mein yaad rehta hai, taaki refresh par wahi khule
+  const creating = useSyncExternalStore(
+    (fn) => { window.addEventListener("hashchange", fn); return () => window.removeEventListener("hashchange", fn); },
+    () => window.location.hash === "#create",
+    () => false,
+  );
+  const setCreating = (on: boolean) => {
+    window.history.replaceState(null, "", on ? "#create" : window.location.pathname + window.location.search);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  };
   const [ordersView, setOrdersView] = useState(false);
 
   const orgs = useMemo(() => data.orgs.filter((o) => o.type === orgType), [data.orgs, orgType]);
@@ -73,7 +81,6 @@ export default function OrgWorkspace({ orgType }: { orgType: string }) {
       {/* ---------------- left aside (hamesha dikhta hai) ---------------- */}
       <aside className="flex flex-col gap-5 border-b border-[var(--line)] bg-[var(--panel)] p-4 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto lg:border-b-0 lg:border-r lg:p-5">
         <Link href="/mockups/category/id-cards" className="flex items-center gap-2 px-1 text-sm text-[var(--muted)] transition-colors hover:text-[var(--text)]"><ArrowLeft className="size-4" /> ID Cards</Link>
-        <div className="px-1 text-3xl font-extrabold tracking-tight">Solvit<span className="text-[#ff7a00]">Up</span></div>
 
         <div className="flex items-center gap-3 rounded-xl border border-[var(--line)] bg-[var(--soft)] p-3">
           <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-[#0a63e0] text-white"><Icon className="size-5" aria-hidden="true" /></span>
@@ -81,8 +88,8 @@ export default function OrgWorkspace({ orgType }: { orgType: string }) {
         </div>
 
         <nav aria-label="Workspace menu" className="flex flex-col gap-1">
-          <NavItem icon={Building2} title="Add Organization Name" active={panelOpen && !creating && !ordersView} badge={orgs.length}
-            onClick={() => { setOrdersView(false); setCreating(false); setSelId(null); setPanelOpen(true); }} />
+          <NavItem icon={Building2} title="Add Organization Name" active={!creating && !ordersView} badge={orgs.length}
+            onClick={() => { setOrdersView(false); setCreating(false); setSelId(null); }} />
           <NavItem icon={PencilRuler} title="Create Template" active={creating} badge={templates.length}
             onClick={() => { setOrdersView(false); setSelId(null); setCreating(true); }} />
           <NavItem icon={ClipboardList} title="Customer Orders" active={ordersView}
@@ -104,8 +111,6 @@ export default function OrgWorkspace({ orgType }: { orgType: string }) {
           <div className="h-[calc(100vh-3.5rem)] min-h-[680px]">
             <IdCardEditor key={selOrg.id} embedded sector={orgType} schoolName={selOrg.name} templates={templates} onDeleteTemplate={removeTemplate} onBack={() => setSelId(null)} />
           </div>
-        ) : !panelOpen ? (
-          <p className="py-24 text-center text-[var(--muted)]">Left se <b>Add Organization Name</b> dabayein.</p>
         ) : (
           <section className={`${BOX} rounded-3xl p-5`} aria-label="Organizations">
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -114,7 +119,6 @@ export default function OrgWorkspace({ orgType }: { orgType: string }) {
               </div>
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => { setName(""); setNote(""); setModal(true); }} className="flex items-center gap-2 rounded-xl bg-[#ff8a00] px-4 py-2.5 text-sm font-semibold text-white"><Plus className="size-4" /> Add Organization Name</button>
-                <button type="button" onClick={() => setPanelOpen(false)} aria-label="Close panel" className="grid size-10 place-items-center rounded-full hover:bg-[var(--soft)]"><X className="size-5" /></button>
               </div>
             </div>
 

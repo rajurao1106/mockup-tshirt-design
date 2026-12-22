@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { drawCard } from "./IdCardEditor";
 import { drawFields } from "@/lib/orgRender";
+import { cleanSignature } from "@/lib/signature";
+import SubmitSuccess from "./SubmitSuccess";
 import { loadPicture, photoForUpload } from "@/lib/idcardClient";
 import { DEFAULT_STYLE, sizeOf, type Order, type PartBounds, type PartKey } from "@/lib/idcardTypes";
 
@@ -20,25 +22,6 @@ const readFile = (file: File) => new Promise<string>((resolve, reject) => {
   reader.onerror = () => reject(new Error("Photo padhi nahi ja saki."));
   reader.readAsDataURL(file);
 });
-
-// Kagaz par kiye sign ki photo ka safed background hata deta hai, taaki card par sirf sign dikhe
-async function signatureForUpload(source: string) {
-  const image = await loadPicture(source);
-  const scale = Math.min(1, 500 / image.width, 500 / image.height);
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(image.width * scale));
-  canvas.height = Math.max(1, Math.round(image.height * scale));
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Signature process nahi ho saka.");
-  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const d = pixels.data;
-  for (let i = 0; i < d.length; i += 4) {
-    if (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114 > 160) d[i + 3] = 0;
-  }
-  ctx.putImageData(pixels, 0, 0);
-  return canvas.toDataURL("image/png");
-}
 
 // Card ko ungli / mouse se ghuma kar 3D mein dekhne wala popup
 function Card3D({ src, school, ratio, onClose }: { src: string; school: string; ratio: number; onClose: () => void }) {
@@ -86,6 +69,7 @@ export default function StudentCard({ token }: { token: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [sentName, setSentName] = useState("");
 
   useEffect(() => {
     fetch(url, { cache: "no-store" })
@@ -160,6 +144,7 @@ export default function StudentCard({ token }: { token: string }) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? "Submit nahi ho saka.");
+      setSentName(name);
       setDone(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Network error.");
@@ -170,7 +155,7 @@ export default function StudentCard({ token }: { token: string }) {
 
   if (!view) return <div className={shell}>{error || "Loading…"}</div>;
   if (view.closed) return <div className={shell}>Printing shuru ho chuki hai, ab naya data nahi le sakte.</div>;
-  if (done) return <div className={shell}>Aapki details submit ho gayi. Dhanyavaad!</div>;
+  if (done) return <SubmitSuccess name={sentName} photo={photo || Object.values(custom).find((v) => v.startsWith("data:image"))} />;
 
   const { W, H } = sizeOf(view.template.layout.o);
   const place = (b: { x: number; y: number; w: number; h: number }) => ({ left: `${(b.x / W) * 100}%`, top: `${(b.y / H) * 100}%`, width: `${(b.w / W) * 100}%`, height: `${(b.h / H) * 100}%` });
@@ -197,7 +182,7 @@ export default function StudentCard({ token }: { token: string }) {
           {bounds.signature && !layout?.parts?.signature?.hidden && (
             <label className="absolute z-10 flex cursor-pointer items-start justify-end rounded border-2 border-dashed border-[#661cff]" style={place(bounds.signature)}>
               <span className="-translate-y-full whitespace-nowrap rounded bg-[#661cff] px-2 py-0.5 text-[11px] font-semibold text-white">{sign ? "Sign badlein" : "Sign lagayein"}</span>
-              <input type="file" accept="image/*" className="sr-only" onChange={(e) => void pick(e, setSign, signatureForUpload)} />
+              <input type="file" accept="image/*" className="sr-only" onChange={(e) => void pick(e, setSign, cleanSignature)} />
             </label>
           )}
           {own.map((f) => {

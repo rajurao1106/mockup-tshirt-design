@@ -11,6 +11,7 @@ import { MousePointer2, Redo2, Ruler, Undo2, Unlock, ArrowDown, ArrowLeft, Arrow
 import { BG_KINDS, BG_LABEL, DEFAULT_LAYOUT, DEFAULT_LAYOUT_H, PART_KEYS as ALL_PARTS, sizeOf, DEFAULT_STYLE, FONT_LABEL, FONT_STACKS, LAYOUT_LIMITS, PART_KEYS, PART_LABEL, PART_SCALE, STATUSES, STATUS_LABEL, type CardStyle, type FontKey, type LogoLayout, type PartAdj, type PartBounds, type PartKey, type OrderStatus, type OrderSummary, type OrderWithStudents, type PublicOrder, type StoredStudent } from "@/lib/idcardTypes";
 import QRCode from "qrcode";
 import { FIELD_KEYS, SECTORS, isSector, sectorOf, type FieldKey } from "@/lib/sectorFields";
+import { cleanSignature } from "@/lib/signature";
 import { backgroundForUpload, createOrder, fetchOrder, fetchOrders, logoForUpload, photoForUpload, schoolApi, updateStatus } from "@/lib/idcardClient";
 import * as XLSX from "xlsx"; // npm install xlsx
 import { jsPDF } from "jspdf"; // npm install jspdf
@@ -99,7 +100,6 @@ const columnAliases: Record<string, string[]> = {
   session: ["session", "year", "academicyear"],
 };
 
-const BASE_COLUMNS = new Set(Object.values(columnAliases).flat()); // input field ka label in naamon se nahi takrana chahiye
 
 // dusre sectors ke Excel headings (Employee ID, Department...) bhi padhe jayein
 Object.values(SECTORS).forEach(({ labels }) => FIELD_KEYS.forEach((k) => {
@@ -107,7 +107,19 @@ Object.values(SECTORS).forEach(({ labels }) => FIELD_KEYS.forEach((k) => {
   if (!columnAliases[k]?.includes(alias)) columnAliases[k]?.push(alias);
 }));
 
-const normKey = (value: unknown) => String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const normKey = (value: unknown) => String(value ?? "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+
+// User ke input field ka naam built-in column jaisa ho (Class, Father Name...) to wahi field uski jagah leti hai:
+// built-in part card, form aur Excel teeno se hat jata hai
+const BUILT_IN_PARTS: Record<string, string[]> = { className: ["class"], father: ["father"], mother: ["mother"], dob: ["dob"], mobile: ["mobile", "phone"], address: ["address"], photo: ["photo"] };
+function hideReplacedParts(layout: LogoLayout, fields: Extra[]): LogoLayout {
+  const own = new Set(fields.map((f) => normKey(f.input?.label)));
+  const keys = Object.entries(BUILT_IN_PARTS).filter(([key]) => columnAliases[key].some((alias) => own.has(alias))).flatMap(([, parts]) => parts as PartKey[]);
+  if (!keys.length) return layout;
+  const parts = { ...layout.parts };
+  keys.forEach((k) => { parts[k] = { ...parts[k], hidden: true } as PartAdj; });
+  return { ...layout, parts };
+}
 
 // manual design (custom input fields) mein built-in field tabhi chahiye jab woh card par dikh raha ho
 function builtInShown(key: string, layout: LogoLayout, manual: boolean) {
@@ -902,10 +914,15 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
   /* ---- undo / redo, autosave draft, keyboard shortcuts ---- */
   const histRef = useRef<{ stack: Snap[]; idx: number; saved: number; latest?: Snap }>({ stack: [], idx: -1, saved: 0 });
   const [hist, setHist] = useState({ undo: false, redo: false });
+  // har organization type ka apna draft
+  const draftKey = `${DRAFT_KEY}:${sectorProp ?? ""}`;
   const [savedDraft, setSavedDraft] = useState<Snap | null>(() => {
     if (!onSaveTemplate) return null;
     try {
-      const d = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null") as Snap | null;
+      // purana (common) draft ho to use is type ke naam par le aate hain
+      const old = localStorage.getItem(DRAFT_KEY);
+      if (old && !localStorage.getItem(draftKey)) { localStorage.removeItem(DRAFT_KEY); localStorage.setItem(draftKey, old); }
+      const d = JSON.parse(localStorage.getItem(draftKey) ?? "null") as Snap | null;
       return d && typeof d.layout?.x === "number" && Array.isArray(d.extras) && d.style && d.shared ? d : null;
     } catch { return null; }
   });
@@ -940,16 +957,35 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
     return () => window.clearTimeout(t);
   }, [designMode, layout, style, extras, shared, background, common]);
 
+  // refresh ke baad pichhla design apne aap wapas
+  useEffect(() => {
+    if (!savedDraft) return;
+    const t = window.setTimeout(() => { applySnap(savedDraft); setSavedDraft(null); }, 0);
+    return () => window.clearTimeout(t);
+  });
+
+  // autosave ke turant baad refresh ho jaye to aakhri badlav bhi save ho
+  useEffect(() => {
+    if (!designMode || savedDraft) return;
+    const flush = () => {
+      const h = histRef.current;
+      if (!h.latest || sameSnap(h.stack[0], h.latest)) return;
+      try { localStorage.setItem(draftKey, JSON.stringify(h.latest)); } catch { /* storage full */ }
+    };
+    window.addEventListener("pagehide", flush);
+    return () => window.removeEventListener("pagehide", flush);
+  }, [designMode, savedDraft, draftKey]);
+
   // autosave draft (sirf jab badlav ho aur restore ka sawal pending na ho)
   useEffect(() => {
     if (!designMode || savedDraft) return;
     const h = histRef.current;
     if (h.idx < 0 || sameSnap(h.stack[0], { layout, style, extras, shared, background, common })) return;
     const t = window.setTimeout(() => {
-      try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ layout, style, extras, shared, background, common })); } catch { /* storage full: draft skip */ }
+      try { localStorage.setItem(draftKey, JSON.stringify({ layout, style, extras, shared, background, common })); } catch { setError("Design bahut bada hai, auto save nahi ho paya. Save template dabayein."); }
     }, 900);
     return () => window.clearTimeout(t);
-  }, [designMode, savedDraft, layout, style, extras, shared, background, common]);
+  }, [designMode, savedDraft, draftKey, layout, style, extras, shared, background, common]);
 
   const isDirtyRef = useRef(isDirty);
   useEffect(() => { isDirtyRef.current = isDirty; });
@@ -1008,11 +1044,11 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
     ? { background: orderView.template.backgroundUrl, photo: photoSrc, logo: orderView.common.logoUrl ?? orderView.template.logoUrl, signature: resolveSignature(current, sigFiles) ?? orderView.common.signatureUrl ?? orderView.template.signatureUrl }
     : { background, photo: photoSrc, logo: common.logo, signature: resolveSignature(current, sigFiles) ?? common.signature }),
   [orderView, background, photoSrc, common, current, sigFiles]);
-  const viewLayout = useMemo(() => (orderView ? orderView.template.layout : { ...layout, sector }), [orderView, layout, sector]);
   const viewStyle = orderView ? orderView.template.style ?? DEFAULT_STYLE : style;
 
   /* ---- customer input fields: template ki list se form aur card dono bante hain (designer mein overlay alag dikhta hai) ---- */
   const viewFields = useMemo(() => (designMode ? [] : orderView ? orderView.template.fields ?? [] : inputsOf(extras)), [designMode, orderView, extras]);
+  const viewLayout = useMemo(() => (orderView ? orderView.template.layout : hideReplacedParts({ ...layout, sector }, viewFields)), [orderView, layout, sector, viewFields]);
   const studentFields = useMemo(() => viewFields.filter((f) => f.input?.scope !== "school"), [viewFields]);
   const schoolFields = useMemo(() => viewFields.filter((f) => f.input?.scope === "school"), [viewFields]);
   const fieldValues = useMemo(() => ({ ...(orderView ? orderView.common.custom : commonCustom), ...current.custom }), [orderView, commonCustom, current]);
@@ -1328,7 +1364,8 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
       return;
     }
     try {
-      const source = await readImage(file);
+      // signature ki photo se kagaz ka background hata dete hain
+      const source = key === "signature" ? await cleanSignature(await readImage(file)) : await readImage(file);
       if (school && key !== "photo") {
         if (key === "background") return;
         const { url } = await schoolApi(school.token).setImage(key, await logoForUpload(source));
@@ -1489,11 +1526,15 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
     setBusy(true);
     try {
       const fixed = fixedOf(extras);
-      const fields = inputsOf(extras);
-      // input fields ke labels Excel columns bante hain, isliye unique aur built-in columns se alag hone chahiye
-      const keys = fields.map((f) => normKey(f.input?.label));
-      const clash = fields.find((f, i) => !keys[i] || BASE_COLUMNS.has(keys[i]) || keys.indexOf(keys[i]) !== i);
-      if (clash) { setNotice(""); setError(`Input field "${clash.input?.label || "(khali)"}" ka label khali, repeat ya Excel ke built-in column (Name, Class, Photo...) jaisa hai. Alag label rakhein.`); return; }
+      // input fields ke labels Excel columns bante hain: khali ya repeat label ko rokne ke bajaye apne aap number de dete hain
+      const taken = new Set<string>();
+      const fields = inputsOf(extras).map((f) => {
+        const base = f.input!.label.trim() || "Field";
+        let label = base;
+        for (let n = 2; !normKey(label) || taken.has(normKey(label)); n += 1) label = `${base} ${n}`;
+        taken.add(normKey(label));
+        return { ...f, input: { ...f.input!, label } };
+      });
       let thumb = "";
       const src = canvasRef.current;
       const tc = document.createElement("canvas");
@@ -1519,7 +1560,7 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
         logo: common.logo ? await logoForUpload(common.logo) : null,
         signature: common.signature ? await logoForUpload(common.signature) : null,
       });
-      if (ok) { histRef.current.saved = histRef.current.idx; try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ } setError(""); setNotice(`"${name}" template save ho gaya. Ab organization par click karke ise chunein.`); }
+      if (ok) { histRef.current.saved = histRef.current.idx; try { localStorage.removeItem(draftKey); } catch { /* ignore */ } setError(""); setNotice(`"${name}" template save ho gaya. Ab organization par click karke ise chunein.`); }
       else { setNotice(""); setError("Template save nahi ho saka (browser storage full ho sakta hai)."); }
     } catch (reason) {
       console.error("Could not save the template.", reason);
@@ -1573,7 +1614,7 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
     background: background ? await backgroundForUpload(background, horizontal) : null,
     logo: common.logo ? await logoForUpload(common.logo) : null,
     signature: common.signature ? await logoForUpload(common.signature) : null,
-    layout: { ...layout, sector }, shared, style,
+    layout: hideReplacedParts({ ...layout, sector }, inputsOf(extras)), shared, style,
     fields: inputsOf(extras), // input fields background mein nahi judte, alag list mein order ke saath jaate hain
   });
 
@@ -1841,8 +1882,9 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
                             const setLabel = (label: string) => patchExtra(selExtra.id, { input: { ...spec, label }, ...(spec.kind === "text" && selExtra.text === `${spec.label} : ` ? { text: `${label} : ` } : {}) });
                             const setKind = (kind: "text" | "photo") => {
                               if (kind === spec.kind) return;
+                              if (spec.fixed) { setLayout((l) => ({ ...l, fixedSchool: false })); patchPart("school", { hidden: false }); }
                               patchExtra(selExtra.id, kind === "photo"
-                                ? { type: "image", kind: "photo", src: PHOTO_PLACEHOLDER, text: undefined, w: 350, h: 430, radius: 0, input: { ...spec, kind, sample: undefined } }
+                                ? { type: "image", kind: "photo", src: PHOTO_PLACEHOLDER, text: undefined, w: 350, h: 430, radius: 0, input: { ...spec, kind, sample: undefined, fixed: undefined } }
                                 : { type: "text", kind: undefined, src: undefined, text: `${spec.label} : `, w: 820, h: 0, size: 44, color: "#1b1d2e", bold: true, align: "left", input: { ...spec, kind } });
                             };
                             return (
@@ -1855,18 +1897,33 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
                                     <input value={selExtra.text ?? ""} maxLength={60} onChange={(event) => patchExtra(selExtra.id, { text: event.target.value })} className={`${fieldClass} mt-1`} />
                                   </label>
                                 )}
+                                {spec.kind === "text" && (
+                                  <label className="flex items-start gap-2 text-[11px] font-medium text-[#d8d9eb]">
+                                    <input type="checkbox" className="mt-0.5 accent-[#8d4bff]" checked={Boolean(spec.fixed)}
+                                      onChange={(event) => {
+                                        const on = event.target.checked;
+                                        setSpec({ fixed: on });
+                                        if (on && spec.sample?.trim()) updateDetail("school", spec.sample);
+                                        setLayout((l) => ({ ...l, fixedSchool: on }));
+                                        patchPart("school", { hidden: on }); // card par school name do baar na chhape
+                                      }} />
+                                    Ye school name hai, pehle se add hai (student ko submit karne ki zarurat nahi)
+                                  </label>
+                                )}
                                 <div>
                                   <p className="mb-1 text-[11px] font-medium text-[#aeb0c4]">Type</p>
                                   <div className="grid grid-cols-2 gap-1.5">{(["text", "photo"] as const).map((k) => <ToggleButton key={k} active={spec.kind === k} onClick={() => setKind(k)}><span className="text-[11px] font-semibold">{k === "text" ? "Text" : "Photo"}</span></ToggleButton>)}</div>
                                 </div>
+                                {!spec.fixed && (<>
                                 <div>
                                   <p className="mb-1 text-[11px] font-medium text-[#aeb0c4]">Kaun bharega</p>
                                   <div className="grid grid-cols-2 gap-1.5">{([["student", "Har student"], ["school", "School, ek baar"]] as const).map(([k, l]) => <ToggleButton key={k} active={spec.scope === k} onClick={() => setSpec({ scope: k })}><span className="text-[11px] font-semibold">{l}</span></ToggleButton>)}</div>
                                 </div>
                                 <label className="flex items-center gap-2 text-[11px] font-medium text-[#d8d9eb]"><input type="checkbox" checked={Boolean(spec.required)} onChange={(event) => setSpec({ required: event.target.checked })} className="accent-[#8d4bff]" /> Required (khali hone par submit ruk jayega)</label>
+                                </>)}
                                 {spec.kind === "text" && (
-                                  <label className="block text-[11px] font-medium text-[#aeb0c4]">Sample value (preview aur sample Excel ke liye)
-                                    <input value={spec.sample ?? ""} maxLength={60} onChange={(event) => setSpec({ sample: event.target.value })} className={`${fieldClass} mt-1`} />
+                                  <label className="block text-[11px] font-medium text-[#aeb0c4]">{spec.fixed ? "School name (card par yahi chhapega)" : "Sample value (preview aur sample Excel ke liye)"}
+                                    <input value={spec.sample ?? ""} maxLength={60} onChange={(event) => { setSpec({ sample: event.target.value }); if (spec.fixed) updateDetail("school", event.target.value); }} className={`${fieldClass} mt-1`} />
                                   </label>
                                 )}
                               </div>
@@ -1875,18 +1932,6 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
                           {selExtra.type === "text" ? (
                             <>
                               {!selExtra.input && <textarea value={selExtra.text ?? ""} onChange={(event) => { if (layout.fixedSchool && shared.school === selExtra.text) updateDetail("school", event.target.value); patchExtra(selExtra.id, { text: event.target.value }); }} rows={2} aria-label="Text" className={fieldClass} />}
-                              {!selExtra.input && (
-                                <label className="flex items-start gap-2 text-[11px] font-medium text-[#d8d9eb]">
-                                  <input type="checkbox" className="mt-0.5 accent-[#8d4bff]" checked={Boolean(layout.fixedSchool) && shared.school === selExtra.text} disabled={!selExtra.text?.trim()}
-                                    onChange={(event) => {
-                                      const on = event.target.checked;
-                                      if (on) updateDetail("school", selExtra.text ?? "");
-                                      setLayout((l) => ({ ...l, fixedSchool: on }));
-                                      patchPart("school", { hidden: on }); // card par school name do baar na chhape
-                                    }} />
-                                  Ye school name hai, pehle se add hai (student ko submit karne ki zarurat nahi)
-                                </label>
-                              )}
                               <label className="block text-[11px] font-medium text-[#aeb0c4]">Size ({selExtra.size ?? 40})<input type="range" min={20} max={200} value={selExtra.size ?? 40} onChange={(event) => patchExtra(selExtra.id, { size: Number(event.target.value) })} className="mt-1 w-full accent-[#8d4bff]" /></label>
                               <ColorField label="Color" value={selExtra.color ?? "#1b1d2e"} onChange={(v) => patchExtra(selExtra.id, { color: v })} />
                               <div className="grid grid-cols-4 gap-1.5">
@@ -2020,15 +2065,6 @@ export default function IdCardEditor({ onBack, school, schoolName, embedded, tem
         </div>
       </header>
 
-      {designMode && savedDraft && (
-        <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-3 border-b border-[#26283b] bg-[#171927] px-3.5 py-2 text-xs">
-          <span className="text-[#d8d9eb]">Pichhla unsaved draft mila.</span>
-          <span className="flex gap-1.5">
-            <button type="button" onClick={() => { applySnap(savedDraft); setSavedDraft(null); }} className="rounded-lg bg-[#661cff] px-3 py-1.5 font-semibold text-white hover:bg-[#7a3aff]">Restore</button>
-            <button type="button" onClick={() => { try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ } setSavedDraft(null); }} className="rounded-lg border border-[#34364a] px-3 py-1.5 font-semibold text-[#d8d9eb] hover:bg-[#24263a]">Discard</button>
-          </span>
-        </div>
-      )}
 
       <div className={studio ? "flex min-h-0 flex-1 flex-col overflow-y-auto lg:grid lg:grid-cols-[76px_260px_minmax(0,1fr)_260px] lg:grid-rows-1 lg:overflow-hidden" : `grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] md:grid-rows-1 ${onSaveTemplate || sendMode ? "md:grid-cols-[minmax(0,1fr)_360px]" : "md:grid-cols-[260px_minmax(0,1fr)_360px]"}`}>
         {studio && (
@@ -2771,7 +2807,8 @@ function SendDialog({ defaultLabel, build, onClose }: { defaultLabel: string; bu
 
 /* ------------------------------------------------- printer: order -> PDF */
 // Orders dashboard se: saare students ke cards ek print-ready PDF mein (54 x 85.6 mm)
-export async function buildOrderPdf(order: PublicOrder, only?: string[]): Promise<number> {
+// onCard diya ho to PDF save nahi hoti, sirf card ki image milti hai (order page ka preview)
+export async function buildOrderPdf(order: PublicOrder, only?: string[], onCard?: (image: string) => void): Promise<number> {
   const { W: CARD_WIDTH, H: CARD_HEIGHT } = sizeOf(order.template.layout.o);
   const flat = CARD_WIDTH > CARD_HEIGHT;
   const page: [number, number] = flat ? [CARD_MM_HEIGHT, CARD_MM_WIDTH] : [CARD_MM_WIDTH, CARD_MM_HEIGHT];
@@ -2806,7 +2843,7 @@ export async function buildOrderPdf(order: PublicOrder, only?: string[]): Promis
   const list = only ? order.students.filter((student) => only.includes(student.id)) : order.students;
   for (const [index, student] of list.entries()) {
     const photo = await tryLoad(student.photoUrl);
-    if (!photo) missingPhotos += 1;
+    if (!photo && !order.template.layout.parts?.photo?.hidden) missingPhotos += 1;
     const details: CardDetails = {
       school: order.common.school, place: order.common.place, session: order.common.session,
       name: student.name, className: student.className, father: student.father, mother: student.mother,
@@ -2818,10 +2855,11 @@ export async function buildOrderPdf(order: PublicOrder, only?: string[]): Promis
       const studentPhotos = await fieldPhotos(fields.filter((f) => f.input?.scope !== "school"), studentValues);
       drawFields(context, fields, { ...schoolValues, ...studentValues }, { ...schoolPhotos, ...studentPhotos });
     }
+    onCard?.(canvas.toDataURL("image/jpeg", 0.85));
     if (index > 0) pdf.addPage(page, flat ? "landscape" : "portrait");
     pdf.addImage(canvas.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, page[0], page[1]);
     await new Promise((resolve) => window.setTimeout(resolve, 0));
   }
-  pdf.save(`${order.label.trim().replace(/[^\w-]+/g, "_") || "ID_Cards"}_ID_Cards.pdf`);
+  if (!onCard) pdf.save(`${order.label.trim().replace(/[^\w-]+/g, "_") || "ID_Cards"}_ID_Cards.pdf`);
   return missingPhotos;
 }

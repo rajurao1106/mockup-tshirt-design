@@ -14,6 +14,7 @@ export type InputSpec = {
   scope: "student" | "school";     // student: har student bharega, school: school ek baar bharega
   required?: boolean;
   sample?: string;                // designer preview / sample Excel ke liye
+  fixed?: boolean;                // school name pehle se add hai: form mein nahi poochhte, card par `sample` chhapta hai
 };
 
 export type Extra = {
@@ -32,9 +33,11 @@ export const PHOTO_PLACEHOLDER = "data:image/svg+xml;utf8," + encodeURIComponent
 );
 
 /** Template ke extras mein se customer-input wale */
-export const inputsOf = (list: Extra[]) => list.filter((e) => e.input);
+export const inputsOf = (list: Extra[]) => list.filter((e) => e.input && !e.input.fixed);
 /** Template ke extras mein se fixed wale (background mein bake hote hain) */
-export const fixedOf = (list: Extra[]) => list.filter((e) => !e.input);
+export const fixedOf = (list: Extra[]) => list
+  .filter((e) => !e.input || e.input.fixed)
+  .map((e) => (e.input ? { ...e, text: `${e.text ?? ""}${e.input.sample ?? ""}`, input: undefined } : e));
 
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {

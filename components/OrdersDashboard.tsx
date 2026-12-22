@@ -24,6 +24,15 @@ export default function OrdersDashboard() {
   const [open, setOpen] = useState<OrderWithStudents | null>(null);
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
+  const [preview, setPreview] = useState<{ id: string; url: string } | null>(null);
+
+  // wahi card jo PDF mein chhapega
+  const showCard = async (order: OrderWithStudents, id: string) => {
+    try {
+      const { buildOrderPdf } = await import("./IdCardEditor");
+      await buildOrderPdf(order, [id], (url) => setPreview({ id, url }));
+    } catch { setError("Card preview nahi ban saka."); }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -45,8 +54,12 @@ export default function OrdersDashboard() {
   }, []);
 
   const show = async (id: string) => {
-    setBusy(id); setNote("");
-    try { setOpen((await fetchOrder(id)).order); setError(""); } catch (e) { setError(msg(e)); } finally { setBusy(""); }
+    setBusy(id); setNote(""); setPreview(null);
+    try {
+      const { order } = await fetchOrder(id);
+      setOpen(order); setError("");
+      if (order.students.length) void showCard(order, order.students[0].id);
+    } catch (e) { setError(msg(e)); } finally { setBusy(""); }
   };
 
   const setStatus = async (status: OrderStatus) => {
@@ -69,11 +82,32 @@ export default function OrdersDashboard() {
     } catch (e) { setError(msg(e)); } finally { setBusy(""); }
   };
 
+  // built-in columns (jinme data ho) + template ke saare input fields
+  type Row = OrderWithStudents["students"][number];
+  const fields = open?.template.fields ?? [];
+  const builtIn: { title: string; value: (s: Row) => string }[] = [
+    { title: "Name", value: (s) => s.name }, { title: "Class", value: (s) => s.className },
+    { title: "Father Name", value: (s) => s.father }, { title: "Mother Name", value: (s) => s.mother },
+    { title: "DOB", value: (s) => s.dob }, { title: "Mobile", value: (s) => s.mobile }, { title: "Address", value: (s) => s.address },
+  ];
+  const columns = [
+    ...builtIn.filter((c, i) => i === 0 || open?.students.some((s) => c.value(s))),
+    ...fields.filter((f) => f.input?.kind !== "photo").map((f) => ({
+      title: f.input!.label,
+      value: (s: Row) => (f.input!.scope === "school" ? open?.common.custom?.[f.id] : s.custom?.[f.id]) ?? "",
+    })),
+  ];
+  const photoOf = (s: Row) => s.photoUrl ?? fields.filter((f) => f.input?.kind === "photo" && f.input.scope !== "school").map((f) => s.custom?.[f.id]).find(Boolean) ?? "";
+
   const excel = () => {
     if (!open) return;
-    const rows = open.students.map((s) => ({ Name: s.name, Class: s.className, "Father Name": s.father, "Mother Name": s.mother, DOB: s.dob, Mobile: s.mobile, Address: s.address, Photo: s.photoUrl ?? "" }));
+    const link = (v: string) => (v.startsWith("/") ? `${window.location.origin}${v}` : v);
+    const rows = [
+      [...columns.map((c) => c.title), "Photo"],
+      ...open.students.map((s) => [...columns.map((c) => link(c.value(s))), link(photoOf(s))]),
+    ];
     const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), "Students");
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), "Students");
     XLSX.writeFile(book, `${open.label.replace(/[^\w-]+/g, "_") || "students"}.xlsx`);
   };
 
@@ -129,14 +163,22 @@ export default function OrdersDashboard() {
                 </div>
               </div>
 
+              {preview && (
+                <figure className="mt-6">
+                  <figcaption className="mb-2 text-xs font-bold uppercase tracking-widest text-[#5b6b94]">Yahi design print hoga (doosra card dekhne ke liye student par click karein)</figcaption>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={preview.url} alt="Selected student ka ID card" className="max-h-[420px] max-w-full rounded-xl border border-[#e3e9f7] shadow" />
+                </figure>
+              )}
+
               <div className="mt-6 overflow-x-auto">
                 <table className="w-full min-w-[640px] text-left text-sm">
-                  <thead className="text-xs uppercase tracking-wider text-[#5b6b94]"><tr><th className="py-2">Photo</th><th>Name</th><th>Class</th><th>Father</th><th>Mother</th><th>DOB</th><th>Mobile</th></tr></thead>
+                  <thead className="text-xs uppercase tracking-wider text-[#5b6b94]"><tr><th className="py-2 pr-3">Photo</th>{columns.map((c, i) => <th key={i} className="pr-4">{c.title}</th>)}</tr></thead>
                   <tbody>
                     {open.students.map((s) => (
-                      <tr key={s.id} className="border-t border-[#eef2fb]">
-                        <td className="py-2">{s.photoUrl ? <img src={s.photoUrl} alt="" className="size-10 rounded-lg object-cover" /> : <span className="grid size-10 place-items-center rounded-lg bg-[#f1f4fb] text-xs text-[#94a3c4]">—</span>}</td>
-                        <td className="font-semibold">{s.name}</td><td>{s.className}</td><td>{s.father}</td><td>{s.mother}</td><td>{s.dob}</td><td>{s.mobile}</td>
+                      <tr key={s.id} onClick={() => void showCard(open, s.id)} className={`cursor-pointer border-t border-[#eef2fb] hover:bg-[#f8faff] ${preview?.id === s.id ? "bg-[#eef3ff]" : ""}`}>
+                        <td className="py-2 pr-3">{photoOf(s) ? <img src={photoOf(s)} alt="" className="size-10 rounded-lg object-cover" /> : <span className="grid size-10 place-items-center rounded-lg bg-[#f1f4fb] text-xs text-[#94a3c4]">—</span>}</td>
+                        {columns.map((c, i) => <td key={i} className={`pr-4 ${i === 0 ? "font-semibold" : ""}`}>{c.value(s)}</td>)}
                       </tr>
                     ))}
                   </tbody>
