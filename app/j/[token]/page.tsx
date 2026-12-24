@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import StudentCard from "@/components/StudentCard";
 
-export const metadata = { title: "Apna ID card bharein", robots: { index: false, follow: false } };
+export const metadata = { title: "Your ID card", robots: { index: false, follow: false } };
 
 async function Join({ params }: { params: Promise<{ token: string }> }) {
   return <StudentCard token={(await params).token} />;

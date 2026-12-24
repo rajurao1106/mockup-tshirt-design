@@ -17,7 +17,7 @@ export function useCatalog(enabled = true) {
     fetch("/api/designs", { cache: "no-store" })
       .then((r) => r.json())
       .then((d: { designs?: CatalogDesign[] }) => { if (!cancelled) setDesigns(d.designs ?? []); })
-      .catch(() => { if (!cancelled) setError("Templates load nahi ho paaye."); });
+      .catch(() => { if (!cancelled) setError("Couldn't load templates."); });
     return () => { cancelled = true; };
   }, [enabled]);
   return { designs, error };
@@ -30,7 +30,7 @@ export function TemplatePanel({ designs, product, loadError, onApplied, flow, hi
   loadError?: string;
   onApplied?: () => void;
   flow?: boolean; // true: apni scroll nahi, parent ke saath scroll hota hai
-  hideClear?: boolean; // true: "Template hatao" button nahi dikhta
+  hideClear?: boolean; // true: "Remove template" button nahi dikhta
 }) {
   const [message, setMessage] = useState("");
   const [search, setSearch] = useState("");
@@ -51,7 +51,7 @@ export function TemplatePanel({ designs, product, loadError, onApplied, flow, hi
       send(new File([blob], `${d.id}.${blob.type.split("/")[1] || "png"}`, { type: blob.type }));
       onApplied?.();
     } catch {
-      setMessage("Ye template apply nahi ho paaya.");
+      setMessage("Couldn't apply the template.");
     }
   };
 
@@ -81,7 +81,7 @@ export function TemplatePanel({ designs, product, loadError, onApplied, flow, hi
         </div>
       </div>
       {!hideClear && (product === "idcard" || product === "lanyard") && (
-        <button type="button" onClick={() => send(null)} className="m-3 rounded-lg border border-[#34364a] py-2 text-xs">Template hatao</button>
+        <button type="button" onClick={() => send(null)} className="m-3 rounded-lg border border-[#34364a] py-2 text-xs">Remove template</button>
       )}
     </div>
   );

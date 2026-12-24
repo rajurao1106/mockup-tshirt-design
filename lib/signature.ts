@@ -42,7 +42,7 @@ export async function cleanSignature(source: string): Promise<string> {
   const image = await new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("Signature ki photo padhi nahi ja saki."));
+    img.onerror = () => reject(new Error("Couldn't read the signature photo."));
     img.src = source;
   });
   const scale = Math.min(1, 1000 / Math.max(image.width, image.height));
@@ -50,7 +50,7 @@ export async function cleanSignature(source: string): Promise<string> {
   canvas.width = Math.max(1, Math.round(image.width * scale));
   canvas.height = Math.max(1, Math.round(image.height * scale));
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) throw new Error("Signature process nahi ho saka.");
+  if (!ctx) throw new Error("Couldn't process the signature.");
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
@@ -60,7 +60,7 @@ export async function cleanSignature(source: string): Promise<string> {
   if (clear > (pixels.data.length / 4) * 0.2) return canvas.toDataURL("image/png");
 
   const box = keepInkOnly(pixels.data, canvas.width, canvas.height);
-  if (!box) throw new Error("Sign saaf nahi dikha. Safed kagaz par dark pen se sign karke paas se photo lein.");
+  if (!box) throw new Error("Signature not clear. Use a dark pen on white paper.");
   ctx.putImageData(pixels, 0, 0);
 
   const fit = Math.min(1, 500 / Math.max(box.w, box.h));

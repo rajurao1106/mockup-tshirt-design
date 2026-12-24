@@ -615,7 +615,7 @@ function loadImage(file: File): Promise<HTMLImageElement> {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Image load nahi hui. PNG, JPG, WebP ya SVG try karein.")); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Couldn't load the image. Use PNG, JPG, WebP or SVG.")); };
     img.src = url;
   });
 }
@@ -668,7 +668,7 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
       bgImgRef.current = await loadImage(file);
       setHasBgImg(true); setError("");
       setSt((p) => ({ ...p, bgStyle: "image", bgZoom: 1, bgX: 0, bgY: 0 }));
-    } catch (err) { setError(err instanceof Error ? err.message : "Image add nahi ho saki."); }
+    } catch (err) { setError(err instanceof Error ? err.message : "Couldn't add the image."); }
   };
   useTemplate((file) => {
     if (!file) return;
@@ -676,14 +676,14 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
       bgImgRef.current = img;
       setHasBgImg(true); setError("");
       setSt((p) => ({ ...p, bgStyle: "image", bgZoom: 1, bgX: 0, bgY: 0 }));
-    }).catch(() => setError("Template add nahi ho saka."));
+    }).catch(() => setError("Couldn't add the template."));
   });
   const chooseLogo = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
     try { logoImgRef.current = await loadImage(file); setHasLogo(true); setError(""); }
-    catch (err) { setError(err instanceof Error ? err.message : "Logo add nahi ho saka."); }
+    catch (err) { setError(err instanceof Error ? err.message : "Couldn't add the logo."); }
   };
   const removeLogo = () => { logoImgRef.current = null; setHasLogo(false); };
   const resetAll = () => {
@@ -708,7 +708,7 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
     a.download = `Flex_${shape.label}_${w}x${h}in.png`;
     a.href = c.toDataURL("image/png");
     a.click();
-    setNotice(`PNG download ho gayi (${w}×${h} inch, ${ppi} PPI).`);
+    setNotice(`PNG downloaded (${w}×${h} inch, ${ppi} PPI).`);
   };
   const downloadPdf = () => {
     const { c, w, h, ppi } = exportCanvas();
@@ -719,7 +719,7 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
     const pdf = new jsPDF({ orientation: w > h ? "landscape" : "portrait", unit: "in", format: [w, h], compress: true });
     pdf.addImage(flat.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, w, h);
     pdf.save(`Flex_${shape.label}_${w}x${h}in.pdf`);
-    setNotice(`Print PDF ban gayi (${w}×${h} inch, ${ppi} PPI).`);
+    setNotice(`Print PDF ready (${w}×${h} inch, ${ppi} PPI).`);
   };
 
   const fieldClass = "w-full rounded-xl border border-[#34364a] bg-[#171927] px-3 py-2.5 text-base text-[#f1f0fa] outline-none focus:border-[#8d4bff] md:py-2 md:text-sm";
@@ -785,8 +785,7 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
       <div className="flex min-h-0 flex-1 flex-col md:grid md:grid-cols-[300px_minmax(0,1fr)_380px] md:grid-rows-1">
         <div className="relative min-h-[28dvh] flex-1 overflow-hidden md:col-start-2 md:row-start-1 md:min-h-0 bg-[radial-gradient(ellipse_at_50%_42%,#24253b_0%,#11131f_55%,#080912_100%)]">
           <div ref={hostRef} role="img" aria-label={`${shape.label} flag 3D view`} className="absolute inset-0" />
-          <p className="pointer-events-none absolute bottom-3 left-4 hidden text-[11px] text-[#9699af] md:block">Drag to rotate 360° · Scroll / pinch to zoom</p>
-          <p className="pointer-events-none absolute left-2.5 top-3 rounded-full bg-black/40 px-2.5 py-1 text-[10px] text-[#c9cbe0] backdrop-blur md:hidden">Drag = rotate · Pinch = zoom</p>
+
           <div className="absolute right-2.5 top-2.5 flex gap-2 md:hidden">
             <button type="button" onClick={resetAll} aria-label="Reset everything" className="grid size-10 place-items-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur active:scale-95">
               <RotateCcw aria-hidden="true" className="size-4" />
@@ -814,7 +813,7 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
                 </button>
               ))}
             </nav>
-            <button type="button" onClick={() => setPanelOpen((v) => !v)} aria-label={panelOpen ? "Panel chhupao, 3D bada dekho" : "Panel kholo"} aria-expanded={panelOpen} className="mr-2 grid size-10 shrink-0 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7]">
+            <button type="button" onClick={() => setPanelOpen((v) => !v)} aria-label={panelOpen ? "Hide panel" : "Show panel"} aria-expanded={panelOpen} className="mr-2 grid size-10 shrink-0 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7]">
               {panelOpen ? <ChevronDown aria-hidden="true" className="size-5" /> : <ChevronUp aria-hidden="true" className="size-5" />}
             </button>
           </div>
@@ -831,7 +830,7 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
           <div className="hidden items-center justify-between md:flex">
             <div>
               <h2 className="text-sm font-bold">Flag settings</h2>
-              <p className="mt-1 text-[11px] text-[#9699af]">Changes live preview mein dikhte hain.</p>
+              <p className="mt-1 text-[11px] text-[#9699af]">Changes show in the preview.</p>
             </div>
             <button type="button" title="Reset everything" aria-label="Reset everything" onClick={resetAll} className="grid size-9 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7] hover:bg-[#24263a]">
               <RotateCcw aria-hidden="true" className="size-4" />
@@ -884,7 +883,7 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
                     onChange={(e) => update("customH", Number(e.target.value))} onBlur={() => update("customH", clampSize(st.customH))} className={`${fieldClass} mt-1`} />
                 </label>
               </div>
-              <p className="mt-1.5 text-[10px] text-[#9699af]">{CUSTOM_MIN} se {CUSTOM_MAX} inch tak. Pole pocket width mein se kata jata hai.</p>
+              <p className="mt-1.5 text-[10px] text-[#9699af]">{CUSTOM_MIN}–{CUSTOM_MAX} in. Includes the pole pocket.</p>
             </div>
           )}
 
@@ -960,7 +959,7 @@ export default function FlexEditor({ onBack, initialShape }: { onBack: () => voi
                 <input type="range" min={-50} max={50} value={Math.round(st.bgY * 100)} onChange={(e) => update("bgY", Number(e.target.value) / 100)} className="mt-1 h-8 w-full accent-[#8d4bff] md:h-auto" />
               </label>
               <button type="button" onClick={() => setSt((p) => ({ ...p, bgZoom: 1, bgX: 0, bgY: 0 }))} className={`${chip(false)} mt-2`}>Reset position</button>
-              <p className="mt-2 text-[10px] leading-relaxed text-[#9699af]">Sliders se design flag par move/zoom karein. Koi bhi Background style chunne par image hat jati hai.</p>
+              <p className="mt-2 text-[10px] leading-relaxed text-[#9699af]">Use the sliders to move and zoom. A background style replaces the image.</p>
             </div>
           )}
 

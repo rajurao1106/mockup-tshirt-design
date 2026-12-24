@@ -139,7 +139,7 @@ function dataUrlToCanvas(url: string): Promise<HTMLCanvasElement> {
       c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
       resolve(c);
     };
-    img.onerror = () => reject(new Error("logo image read nahi hui"));
+    img.onerror = () => reject(new Error("couldn't read the logo image"));
     img.src = url;
   });
 }
@@ -155,7 +155,7 @@ async function parseLanyardZip(file: File): Promise<{ items: LanyardItem[]; skip
   const zip = await JSZip.loadAsync(await file.arrayBuffer());
   const entries = Object.values(zip.files).filter((entry) => !entry.dir && !/(^|\/)(__MACOSX|\.)/.test(entry.name));
   const sheetEntry = entries.find((entry) => /\.(xlsx|xls|csv)$/i.test(entry.name));
-  if (!sheetEntry) throw new Error("ZIP ke andar Excel (.xlsx) file nahi mili.");
+  if (!sheetEntry) throw new Error("No Excel (.xlsx) file in the ZIP.");
 
   const images: Record<string, JSZip.JSZipObject> = {};
   let commonLogo: JSZip.JSZipObject | null = null;
@@ -203,7 +203,7 @@ async function parseLanyardZip(file: File): Promise<{ items: LanyardItem[]; skip
     }
     const logoKey = pick("logo").toLowerCase();
     let entry = logoKey ? images[logoKey] ?? images[(logoKey.split("/").pop() ?? logoKey).replace(/\.[^.]+$/, "")] : undefined;
-    if (!entry && logoKey) skipped.push(`${name}: logo "${pick("logo")}" ZIP mein nahi mila`);
+    if (!entry && logoKey) skipped.push(`${name}: logo "${pick("logo")}" not found in ZIP`);
     if (!entry && !logoKey) entry = commonLogo ?? undefined;
     items.push({
       id: `${batch}-${index}`,
@@ -734,7 +734,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      setError("Ye file image ki tarah nahi khul payi. PNG, JPG ya SVG use karein.");
+      setError("Couldn't open the image. Use PNG, JPG or SVG.");
     };
     img.src = url;
   };
@@ -785,17 +785,17 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
     setBusy(true);
     try {
       const { items: parsed, skipped } = await parseLanyardZip(file);
-      if (!parsed.length) throw new Error("Excel mein koi row nahi mili. Pehli row mein 'Company Name' column hona chahiye.");
+      if (!parsed.length) throw new Error("No rows found. The first row needs a 'Company Name' column.");
       setItems(parsed);
       selectItem(parsed[0]);
       setError(skipped.length ? skipped.slice(0, 4).join(" · ") : "");
-      setNotice(`${parsed.length} lanyards import ho gaye.`);
+      setNotice(`${parsed.length} lanyards imported.`);
       setTab("batch");
       setPanelOpen(true);
     } catch (reason) {
       console.error("Could not read the lanyard ZIP.", reason);
       setNotice("");
-      setError(reason instanceof Error ? reason.message : "ZIP file read nahi ho payi.");
+      setError(reason instanceof Error ? reason.message : "Couldn't read the ZIP file.");
       setTab("edit");
       setPanelOpen(true);
     } finally {
@@ -814,10 +814,10 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
       ...TEMPLATES.map((t, i) => [i + 1, t.name]),
       [],
       ["Notes"],
-      ["Logo column mein file ka naam likhein (ZIP ke andar logos/ folder mein rakhein)."],
-      ["Color 1, Color 2... optional hain, hex code likhein jaise #16286f. Khali chhodne par design ke default colors lagenge."],
-      ["Width (mm) aur Length (mm) optional hain. Width 5-60 mm, Length (poora loop) 300-1500 mm. \"2 cm\" ya \"30 in\" bhi likh sakte hain. Khali = 20 x 900 mm."],
-      ["Font optional hai: " + FONTS.map((f) => f.key).join(", ")],
+      ["Logo column: file name from the logos/ folder in the ZIP."],
+      ["Color 1, Color 2...: optional hex codes, e.g. #16286f."],
+      ["Width (5-60 mm) and Length (300-1500 mm) are optional. Default: 20 x 900 mm."],
+      ["Font (optional): " + FONTS.map((f) => f.key).join(", ")],
     ]);
     const book = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(book, sheet, "Lanyards");
@@ -826,7 +826,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
   };
 
   const runBatch = async (kind: "3d" | "strip") => {
-    if (!items.length) { setError("Pehle ZIP import karein."); return; }
+    if (!items.length) { setError("Import a ZIP first."); return; }
     setBusy(true);
     const savedCur = snapshotColors();
     try {
@@ -846,9 +846,9 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
         await sleep(350);
       }
       setError("");
-      setNotice(`${items.length} lanyards download ho gaye.`);
+      setNotice(`${items.length} lanyards downloaded.`);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Batch download fail ho gaya.");
+      setError(reason instanceof Error ? reason.message : "Batch download failed.");
     } finally {
       restoreColors(savedCur);
       apiRef.current?.setSize(widthMm, lengthMm);
@@ -926,7 +926,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
           </button>
           <div className="min-w-0">
             <h1 className="truncate text-sm font-bold sm:text-base">3D Lanyard Editor</h1>
-            <p className="hidden text-[10px] text-[#9699af] sm:block">Design chunein, company name &amp; logo daalein, 3D mein dekhein</p>
+
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
@@ -965,10 +965,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
               <Rotate3d aria-hidden="true" className="size-4" />
             </button>
           </div>
-          <p className="pointer-events-none absolute bottom-2.5 left-2.5 max-w-[calc(100%-1.25rem)] rounded-full bg-white/75 px-3 py-1.5 text-[11px] text-[#4a4f60] backdrop-blur md:bottom-3 md:left-3">
-            <span className="md:hidden">Drag = rotate · Pinch = zoom · 2 fingers = move</span>
-            <span className="hidden md:inline">Drag = 360° rotate · Scroll = zoom · Right-drag = move</span>
-          </p>
+
         </div>
 
         {/* mobile: tab bar + bottom panel. md+: panel "contents" ban jata hai aur 3 columns wahi purane rehte hain */}
@@ -989,16 +986,15 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
                 </button>
               ))}
             </nav>
-            <button type="button" onClick={() => setPanelOpen((v) => !v)} aria-label={panelOpen ? "Panel chhupao, 3D bada dekho" : "Panel kholo"} aria-expanded={panelOpen} className="mr-2 grid size-10 shrink-0 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7]">
+            <button type="button" onClick={() => setPanelOpen((v) => !v)} aria-label={panelOpen ? "Hide panel" : "Show panel"} aria-expanded={panelOpen} className="mr-2 grid size-10 shrink-0 place-items-center rounded-full border border-[#34364a] bg-[#171927] text-[#ececf7]">
               {panelOpen ? <ChevronDown aria-hidden="true" className="size-5" /> : <ChevronUp aria-hidden="true" className="size-5" />}
             </button>
           </div>
 
-
         <aside aria-label="Lanyard templates" className={`${panelOpen && activeTab === "designs" ? "block" : "hidden"} h-[42dvh] min-h-0 overflow-y-auto overscroll-contain border-t border-[#26283b] bg-[#0e101c] md:col-start-1 md:row-start-1 md:block md:h-auto md:border-r md:border-t-0`}>
           <div className="p-3">
             <h2 className="text-sm font-bold">Templates</h2>
-            <p className="mt-0.5 text-[10px] text-[#9699af]">Design chunein, 3D me turant dikhega</p>
+            <p className="mt-0.5 text-[10px] text-[#9699af]">Choose a design</p>
             <h3 className={`${sectionTitle} mt-4`}>Built-in designs ({TEMPLATES.length})</h3>
             <div className="grid grid-cols-2 gap-2 md:grid-cols-1">
               {TEMPLATES.map((t, i) => (
@@ -1079,7 +1075,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
               </label>
               <button type="button" onClick={clearLogo} className={headerButton}>Remove</button>
             </div>
-            <label className={checkClass}><input type="checkbox" className={checkboxClass} checked={keyWhite} onChange={(e) => toggleKey(e.target.checked)} /> Logo ka white background hatao</label>
+            <label className={checkClass}><input type="checkbox" className={checkboxClass} checked={keyWhite} onChange={(e) => toggleKey(e.target.checked)} /> Remove white logo background</label>
             <label className="mt-2 block">
               <span className={labelClass}>Logo shape</span>
               <select className={fieldClass} value={logoShape} onChange={(e) => setLogoShape(e.target.value as typeof logoShape)}>
@@ -1135,7 +1131,7 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
                 <button key={w} type="button" onClick={() => { setWidthMm(w); setLengthMm(l); }} className="min-h-9 rounded-lg border border-[#34364a] bg-[#171927] px-3 py-1 text-xs text-[#ececf7] hover:bg-[#24263a] md:min-h-0 md:px-2 md:text-[11px]">{w}×{l}</button>
               ))}
             </div>
-            <p className="mt-2 text-[11px] text-[#9699af]">Excel mein \"Width (mm)\" aur \"Length (mm)\" columns se bhi aata hai. Length = poora loop.</p>
+
           </div>
 
           <div className={`${show("colors")} border-b border-[#26283b] p-4`}>
@@ -1181,12 +1177,9 @@ export default function LanyardEditor({ onBack }: { onBack: () => void }) {
             </label>
             <label className={`${checkClass} mt-2`}><input type="checkbox" className={checkboxClass} checked={card} onChange={(e) => setCard(e.target.checked)} /> ID card dikhao</label>
             <label className={`${checkClass} mt-2`}><input type="checkbox" className={checkboxClass} checked={spin} onChange={(e) => setSpin(e.target.checked)} /> 360° auto-rotate</label>
-            <label className={checkClass}><input type="checkbox" className={checkboxClass} checked={sway} onChange={(e) => setSway(e.target.checked)} /> Halka sa hilne ka animation</label>
+            <label className={checkClass}><input type="checkbox" className={checkboxClass} checked={sway} onChange={(e) => setSway(e.target.checked)} /> Gentle sway</label>
           </div>
 
-          <p className="hidden p-4 text-xs leading-relaxed text-[#9699af] md:block">
-            &quot;Print strip&quot; poori lanyard ek flat strip ki tarah download karta hai (left half seedha, right half 180° ghooma hua), jo printer ko bheja ja sakta hai.
-          </p>
         </aside>
         </div>
       </div>

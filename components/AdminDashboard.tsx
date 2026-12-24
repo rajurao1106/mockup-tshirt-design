@@ -282,7 +282,7 @@ export default function AdminDashboard() {
         <form onSubmit={login} className="w-full max-w-[420px] rounded-[26px] border border-[#2a2d42] bg-[#11131f] p-7 shadow-[0_24px_70px_-35px_#30302066]">
           <Link href="/" className="text-xs font-bold tracking-[.28em] text-[#b794ff]">MOCKUP DESIGN ADMIN</Link>
           <h1 className="mt-5 text-3xl font-bold tracking-tight">Sign in</h1>
-          <p className="mt-2 text-sm text-[#9699af]">Upload categorized designs for the customer gallery.</p>
+
           <label className="mt-7 block text-xs font-semibold text-[#b4b7ca]">
             Username
             <input className={`${field} mt-1.5`} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
@@ -313,7 +313,7 @@ export default function AdminDashboard() {
           <div>
             <Link href="/" className="text-xs font-bold tracking-[.28em] text-[#b794ff]">MOCKUP DESIGN ADMIN</Link>
             <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Design library</h1>
-            <p className="mt-1 text-sm text-[#9699af]">Upload artwork and organize it for customers.</p>
+
           </div>
           <button onClick={() => void logout()} className="rounded-xl border border-[#34364a] bg-[#11131f] px-4 py-2.5 text-sm font-semibold hover:bg-[#171927]">Log out</button>
         </header>
@@ -387,7 +387,7 @@ export default function AdminDashboard() {
             <label className="mt-3 block text-xs font-semibold text-[#b4b7ca]">
               New design style (optional)
               <input className={`${field} mt-1.5`} value={newStyle} onChange={(e) => setNewStyle(e.target.value)} maxLength={MAX_STYLE_LENGTH} placeholder="e.g. Festival" />
-              <span className="mt-1 block text-[11px] font-normal text-[#9699af]">Yahan naam likhoge to wahi style use hoga aur is category ki list me judd jayega.</span>
+              <span className="mt-1 block text-[11px] font-normal text-[#9699af]">A new name creates a new style in this category.</span>
             </label>
             <label className="mt-4 block text-xs font-semibold text-[#b4b7ca]">
               Artwork image{editingDesignId ? " (optional)" : ""}

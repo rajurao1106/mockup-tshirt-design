@@ -19,13 +19,13 @@ const BOX = "border border-[var(--line)] bg-[var(--panel)]";
 function NavItem({ icon: NavIcon, title, active, badge, onClick }: { icon: LucideIcon; title: string; active: boolean; badge?: number; onClick: () => void }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={active}
-      className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2f7df4]/60 ${active
-        ? "bg-[#0a63e0] text-white"
-        : "text-[var(--text)] hover:bg-[var(--soft)]"}`}>
-      <NavIcon className={`size-[18px] shrink-0 ${active ? "text-white" : "text-[var(--muted)]"}`} aria-hidden="true" />
+      className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2f7df4]/60 ${active
+        ? "bg-[var(--soft)] text-[var(--text)]"
+        : "text-[var(--muted)] hover:bg-[var(--soft)]"}`}>
+      <NavIcon className={`size-[18px] shrink-0 ${active ? "text-[#2f7df4]" : ""}`} aria-hidden="true" />
       <span className="min-w-0 flex-1 truncate">{title}</span>
       {badge !== undefined && badge > 0 && (
-        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${active ? "bg-white/20 text-white" : "bg-[var(--soft)] text-[var(--muted)]"}`}>{badge}</span>
+        <span className="text-xs text-[var(--muted)]">{badge}</span>
       )}
     </button>
   );
@@ -67,28 +67,32 @@ export default function OrgWorkspace({ orgType }: { orgType: string }) {
   const addOrg = () => {
     const n = name.trim();
     if (!n) return;
-    if (orgs.some((o) => o.name.toLowerCase() === n.toLowerCase())) { setNote("Ye naam pehle se add hai."); return; }
+    if (orgs.some((o) => o.name.toLowerCase() === n.toLowerCase())) { setNote("This name already exists."); return; }
     update((d) => ({ ...d, orgs: [...d.orgs, { id: uid(), type: orgType, name: n }] }));
     setName(""); setNote(""); setModal(false);
   };
-  const removeOrg = (id: string) => { update((d) => ({ ...d, orgs: d.orgs.filter((o) => o.id !== id) })); if (selId === id) setSelId(null); };
+  const removeOrg = (id: string) => { if (!window.confirm("Delete this organization?")) return; update((d) => ({ ...d, orgs: d.orgs.filter((o) => o.id !== id) })); if (selId === id) setSelId(null); };
   const removeTemplate = (id: string) => { update((d) => ({ ...d, templates: d.templates.filter((t) => t.id !== id) })); };
   // Create Template (ID Card Designer) se aaya design is organization type me save hota hai
-  const saveTemplate = (t: Omit<Template, "type">) => update((d) => ({ ...d, templates: [...d.templates, { ...t, type: orgType }] }));
+  const saveTemplate = (t: Omit<Template, "type">) => update((d) => {
+    const next = { ...t, type: orgType };
+    const exists = d.templates.some((x) => x.id === t.id);
+    return { ...d, templates: exists ? d.templates.map((x) => (x.id === t.id ? next : x)) : [...d.templates, next] };
+  });
 
   return (
-    <div className={`${dark ? DARK : LIGHT} min-h-screen bg-[var(--bg)] font-sans text-[var(--text)] lg:grid lg:grid-cols-[280px_minmax(0,1fr)]`}>
+    <div className={`${dark ? DARK : LIGHT} min-h-screen bg-[var(--bg)] font-sans text-[var(--text)] lg:grid lg:grid-cols-[232px_minmax(0,1fr)]`}>
       {/* ---------------- left aside (hamesha dikhta hai) ---------------- */}
-      <aside className="flex flex-col gap-5 border-b border-[var(--line)] bg-[var(--panel)] p-4 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto lg:border-b-0 lg:border-r lg:p-5">
+      <aside className="flex flex-col gap-4 border-b border-[var(--line)] bg-[var(--panel)] p-4 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto lg:border-b-0 lg:border-r">
         <Link href="/mockups/category/id-cards" className="flex items-center gap-2 px-1 text-sm text-[var(--muted)] transition-colors hover:text-[var(--text)]"><ArrowLeft className="size-4" /> ID Cards</Link>
 
-        <div className="flex items-center gap-3 rounded-xl border border-[var(--line)] bg-[var(--soft)] p-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-[#0a63e0] text-white"><Icon className="size-5" aria-hidden="true" /></span>
+        <div className="flex items-center gap-3 border-b border-[var(--line)] px-1 pb-4">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[var(--soft)] text-[#2f7df4]"><Icon className="size-5" aria-hidden="true" /></span>
           <b className="text-sm leading-snug">{type.label}</b>
         </div>
 
         <nav aria-label="Workspace menu" className="flex flex-col gap-1">
-          <NavItem icon={Building2} title="Add Organization Name" active={!creating && !ordersView} badge={orgs.length}
+          <NavItem icon={Building2} title="Organizations" active={!creating && !ordersView} badge={orgs.length}
             onClick={() => { setOrdersView(false); setCreating(false); setSelId(null); }} />
           <NavItem icon={PencilRuler} title="Create Template" active={creating} badge={templates.length}
             onClick={() => { setOrdersView(false); setSelId(null); setCreating(true); }} />
@@ -98,41 +102,41 @@ export default function OrgWorkspace({ orgType }: { orgType: string }) {
       </aside>
 
       {/* ---------------- right ---------------- */}
-      <main className="min-w-0 p-4 sm:p-7">
+      <main className="min-w-0 p-4 sm:p-5">
         {ordersView ? (
           <OrgOrders orgs={orgs} allOrgs={data.orgs} />
         ) : creating ? (
           // Create Template: pehle wala ID Card Designer, isi panel ke andar. "Save template" se design is organization type me save hota hai
-          <div className="h-[calc(100vh-3.5rem)] min-h-[680px]">
-            <IdCardEditor embedded sector={orgType} onSaveTemplate={saveTemplate} onBack={() => setCreating(false)} />
+          <div className="h-[calc(100vh-2.5rem)] min-h-[680px]">
+            <IdCardEditor embedded sector={orgType} onSaveTemplate={saveTemplate} templates={templates} onDeleteTemplate={removeTemplate} onBack={() => setCreating(false)} />
           </div>
         ) : selOrg ? (
           // organization par click: wahi ID Card Designer (static + dynamic card), isi panel ke andar, school ka naam bhara hua
-          <div className="h-[calc(100vh-3.5rem)] min-h-[680px]">
+          <div className="h-[calc(100vh-2.5rem)] min-h-[680px]">
             <IdCardEditor key={selOrg.id} embedded sector={orgType} schoolName={selOrg.name} templates={templates} onDeleteTemplate={removeTemplate} onBack={() => setSelId(null)} />
           </div>
         ) : (
-          <section className={`${BOX} rounded-3xl p-5`} aria-label="Organizations">
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <section aria-label="Organizations">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-4">
               <div className="flex items-center gap-3">
-                <h2 className="text-lg font-bold">Organizations</h2>
+                <h2 className="text-xl font-semibold">Organizations</h2>
               </div>
               <div className="flex items-center gap-2">
-                <button type="button" onClick={() => { setName(""); setNote(""); setModal(true); }} className="flex items-center gap-2 rounded-xl bg-[#ff8a00] px-4 py-2.5 text-sm font-semibold text-white"><Plus className="size-4" /> Add Organization Name</button>
+                <button type="button" onClick={() => { setName(""); setNote(""); setModal(true); }} className="flex items-center gap-2 rounded-lg bg-[#0a63e0] px-3.5 py-2 text-sm font-semibold text-white"><Plus className="size-4" /> Add Organization</button>
               </div>
             </div>
 
             {orgs.length === 0 ? (
-              <p className="py-16 text-center text-[var(--muted)]">Abhi koi organization nahi. Upar <b>Add Organization Name</b> dabayein.</p>
+              <p className="py-16 text-center text-[var(--muted)]">No organizations yet.</p>
             ) : (
-              <ul className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
+              <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {orgs.map((o) => (
                   <li key={o.id} className="relative">
-                    <button type="button" onClick={() => setSelId(o.id)} className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-3 rounded-2xl border border-[var(--line)] bg-[var(--bg)] p-4 text-center transition hover:border-[#0a63e0]">
-                      <span className="grid size-12 place-items-center rounded-xl bg-[var(--soft)] text-[#2f7df4]"><Building2 className="size-6" aria-hidden="true" /></span>
-                      <b className="line-clamp-2 text-[15px] leading-snug">{o.name}</b>
+                    <button type="button" onClick={() => setSelId(o.id)} className="flex w-full items-center gap-3 rounded-xl border border-[var(--line)] bg-[var(--panel)] p-3 pr-11 text-left transition hover:border-[#0a63e0]">
+                      <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-[var(--soft)] text-[#2f7df4]"><Building2 className="size-5" aria-hidden="true" /></span>
+                      <b className="line-clamp-2 min-w-0 text-sm font-semibold leading-snug">{o.name}</b>
                     </button>
-                    <button type="button" onClick={() => removeOrg(o.id)} aria-label={`Remove ${o.name}`} className="absolute right-2 top-2 p-1.5 text-[var(--muted)] hover:text-red-400"><Trash2 className="size-4" /></button>
+                    <button type="button" onClick={() => removeOrg(o.id)} aria-label={`Remove ${o.name}`} className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-[var(--muted)] hover:text-red-400"><Trash2 className="size-4" /></button>
                   </li>
                 ))}
               </ul>
@@ -146,17 +150,18 @@ export default function OrgWorkspace({ orgType }: { orgType: string }) {
       {modal && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onClick={() => setModal(false)}>
           <form role="dialog" aria-modal="true" aria-label="Add organization name" onClick={(e) => e.stopPropagation()}
-            onSubmit={(e) => { e.preventDefault(); addOrg(); }} className={`${BOX} w-full max-w-md rounded-3xl p-6 shadow-2xl`}>
+            onSubmit={(e) => { e.preventDefault(); addOrg(); }} onKeyDown={(e) => { if (e.key === "Escape") setModal(false); }} className={`${BOX} w-full max-w-sm rounded-xl p-5 shadow-2xl`}>
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-lg font-bold">Add Organization Name</h3>
-              <button type="button" onClick={() => setModal(false)} aria-label="Close" className="grid size-9 place-items-center rounded-full hover:bg-[var(--soft)]"><X className="size-5" /></button>
+              <h3 className="text-base font-semibold">Add Organization</h3>
+              <button type="button" onClick={() => setModal(false)} aria-label="Close" className="grid size-8 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--soft)]"><X className="size-4" /></button>
             </div>
-            <input autoFocus value={name} onChange={(e) => { setName(e.target.value); setNote(""); }} placeholder="School / College / Company name" aria-label="Organization name"
-              className="w-full rounded-xl border border-[var(--line)] bg-[var(--bg)] px-4 py-3 outline-none focus:border-[#0a63e0]" />
+            <label htmlFor="org-name" className="mb-1.5 block text-xs text-[var(--muted)]">Organization name</label>
+            <input id="org-name" autoFocus value={name} onChange={(e) => { setName(e.target.value); setNote(""); }} placeholder="School / College / Company name"
+              className="w-full rounded-lg border border-[var(--line)] bg-[var(--bg)] px-3 py-2 text-sm outline-none focus:border-[#0a63e0]" />
             {note && <p className="mt-2 text-sm text-red-400">{note}</p>}
             <div className="mt-5 flex justify-end gap-2">
-              <button type="button" onClick={() => setModal(false)} className={`${BOX} rounded-xl px-4 py-2.5 font-medium`}>Cancel</button>
-              <button type="submit" disabled={!name.trim()} className="rounded-xl bg-[#0a63e0] px-5 py-2.5 font-semibold text-white disabled:opacity-50">Add</button>
+              <button type="button" onClick={() => setModal(false)} className={`${BOX} rounded-lg px-3.5 py-2 text-sm font-medium`}>Cancel</button>
+              <button type="submit" disabled={!name.trim()} className="rounded-lg bg-[#0a63e0] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Add</button>
             </div>
           </form>
         </div>

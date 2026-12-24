@@ -15,6 +15,11 @@ export type Template = {
   layout: LogoLayout;
   style: CardStyle;
   fields?: Extra[];             // customer input fields (purane templates mein nahi hote)
+  draft?: {                     // designer mein dobara edit karne ke liye (purane templates mein nahi hota)
+    extras: Extra[];
+    shared: { school: string; place: string; session: string };
+    background?: string | null; // fixed elements jodne se pehle wala background
+  };
   thumb: string;                // chhota preview image
   createdAt: number;
 };

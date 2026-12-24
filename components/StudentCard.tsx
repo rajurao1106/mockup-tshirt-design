@@ -19,7 +19,7 @@ const shell = "grid min-h-screen place-items-center bg-[#090a14] p-6 text-center
 const readFile = (file: File) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader();
   reader.onload = () => resolve(String(reader.result));
-  reader.onerror = () => reject(new Error("Photo padhi nahi ja saki."));
+  reader.onerror = () => reject(new Error("Couldn't read the photo."));
   reader.readAsDataURL(file);
 });
 
@@ -50,8 +50,8 @@ function Card3D({ src, school, ratio, onClose }: { src: string; school: string; 
           <div className={`${face} grid place-items-center bg-gradient-to-br from-[#661cff] to-[#2a0b73] p-4 text-center text-lg font-bold text-white`} style={{ transform: "rotateY(180deg) translateZ(2px)" }}>{school}</div>
         </div>
       </div>
-      <p className="text-sm text-[#b9bbd0]">Card ko ghumane ke liye drag karein</p>
-      <button type="button" onClick={onClose} className="rounded-xl bg-[#661cff] px-8 py-2.5 font-semibold text-white">Band karein</button>
+      <p className="text-sm text-[#b9bbd0]">Drag to rotate</p>
+      <button type="button" onClick={onClose} className="rounded-xl bg-[#661cff] px-8 py-2.5 font-semibold text-white">Close</button>
     </div>
   );
 }
@@ -74,7 +74,7 @@ export default function StudentCard({ token }: { token: string }) {
   useEffect(() => {
     fetch(url, { cache: "no-store" })
       .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error); setView(d); })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : "Link nahi khul saka."));
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : "Couldn't open the link."));
   }, [url]);
 
   const fields = (view?.template.fields ?? []).filter((f) => f.input);
@@ -120,17 +120,17 @@ export default function StudentCard({ token }: { token: string }) {
     event.target.value = "";
     if (!file) return;
     try { set(await prepare(await readFile(file))); setError(""); }
-    catch (e) { setError(e instanceof Error ? e.message : "Photo add nahi ho saki."); }
+    catch (e) { setError(e instanceof Error ? e.message : "Couldn't add the photo."); }
   };
 
   const submit = async () => {
     const texts = own.filter((f) => f.input?.kind === "text");
     const named = texts.find((f) => /name|naam/i.test(f.input!.label) && !/father|mother|pita|mata|school/i.test(f.input!.label)) ?? texts[0];
     const name = (manual && named ? custom[named.id] ?? "" : values.name).trim();
-    if (!name) return setError("Apna naam bharein.");
-    if (needsPhoto && !photo) return setError("Apni photo lagayein.");
+    if (!name) return setError("Enter your name.");
+    if (needsPhoto && !photo) return setError("Add your photo.");
     const missing = own.find((f) => f.input?.required && !custom[f.id]?.trim());
-    if (missing) return setError(`${missing.input?.label} bharna zaroori hai.`);
+    if (missing) return setError(`${missing.input?.label} is required.`);
     const photoIds = new Set(own.filter((f) => f.input?.kind === "photo").map((f) => f.id));
     const entries = Object.entries(custom);
     setBusy(true); setError("");
@@ -143,7 +143,7 @@ export default function StudentCard({ token }: { token: string }) {
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error ?? "Submit nahi ho saka.");
+      if (!res.ok) throw new Error(data.error ?? "Couldn't submit.");
       setSentName(name);
       setDone(true);
     } catch (e) {
@@ -154,7 +154,7 @@ export default function StudentCard({ token }: { token: string }) {
   };
 
   if (!view) return <div className={shell}>{error || "Loading…"}</div>;
-  if (view.closed) return <div className={shell}>Printing shuru ho chuki hai, ab naya data nahi le sakte.</div>;
+  if (view.closed) return <div className={shell}>Printing has started. Submissions are closed.</div>;
   if (done) return <SubmitSuccess name={sentName} photo={photo || Object.values(custom).find((v) => v.startsWith("data:image"))} />;
 
   const { W, H } = sizeOf(view.template.layout.o);
@@ -166,7 +166,7 @@ export default function StudentCard({ token }: { token: string }) {
   return (
     <main className="min-h-screen bg-[#090a14] p-4 text-[#f5f4ff]">
       <div className="mx-auto" style={{ maxWidth: W > H ? 640 : 420 }}>
-        <p className="mb-3 text-center text-sm">Card par jahan bharna hai wahan tap karein.</p>
+        <p className="mb-3 text-center text-sm">Tap the card to fill it in.</p>
         <div className="relative">
           <canvas ref={canvasRef} width={W} height={H} className="block w-full" />
           {shown.map(([part, key]) => bounds[part] && (
@@ -175,13 +175,13 @@ export default function StudentCard({ token }: { token: string }) {
           ))}
           {needsPhoto && bounds.photo && (
             <label className={photoBox} style={place(bounds.photo)}>
-              <span className={tag}>{photo ? "Photo badlein" : "Photo lagayein"}</span>
+              <span className={tag}>{photo ? "Change photo" : "Add photo"}</span>
               <input type="file" accept="image/*" className="sr-only" onChange={(e) => void pick(e, setPhoto)} />
             </label>
           )}
           {bounds.signature && !layout?.parts?.signature?.hidden && (
             <label className="absolute z-10 flex cursor-pointer items-start justify-end rounded border-2 border-dashed border-[#661cff]" style={place(bounds.signature)}>
-              <span className="-translate-y-full whitespace-nowrap rounded bg-[#661cff] px-2 py-0.5 text-[11px] font-semibold text-white">{sign ? "Sign badlein" : "Sign lagayein"}</span>
+              <span className="-translate-y-full whitespace-nowrap rounded bg-[#661cff] px-2 py-0.5 text-[11px] font-semibold text-white">{sign ? "Change sign" : "Add sign"}</span>
               <input type="file" accept="image/*" className="sr-only" onChange={(e) => void pick(e, setSign, cleanSignature)} />
             </label>
           )}
@@ -199,10 +199,10 @@ export default function StudentCard({ token }: { token: string }) {
             );
           })}
         </div>
-        <button type="button" onClick={() => { try { setPreview(canvasRef.current?.toDataURL("image/png") ?? ""); } catch { setError("3D view nahi khul saka."); } }} className="mt-4 w-full rounded-xl border border-[#661cff] py-3 text-base font-semibold">3D mein dekhein</button>
+        <button type="button" onClick={() => { try { setPreview(canvasRef.current?.toDataURL("image/png") ?? ""); } catch { setError("Couldn't open 3D view."); } }} className="mt-4 w-full rounded-xl border border-[#661cff] py-3 text-base font-semibold">View in 3D</button>
         {preview && <Card3D src={preview} school={view.common.school} ratio={W / H} onClose={() => setPreview("")} />}
         {error && <p role="alert" className="mt-3 text-center text-sm text-red-300">{error}</p>}
-        <button type="button" onClick={() => void submit()} disabled={busy} className="mt-4 w-full rounded-xl bg-[#661cff] py-3 text-base font-semibold disabled:opacity-60">{busy ? "Submit ho raha hai…" : "Submit"}</button>
+        <button type="button" onClick={() => void submit()} disabled={busy} className="mt-4 w-full rounded-xl bg-[#661cff] py-3 text-base font-semibold disabled:opacity-60">{busy ? "Submitting…" : "Submit"}</button>
       </div>
     </main>
   );

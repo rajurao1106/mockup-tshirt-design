@@ -31,7 +31,7 @@ export default function OrdersDashboard() {
     try {
       const { buildOrderPdf } = await import("./IdCardEditor");
       await buildOrderPdf(order, [id], (url) => setPreview({ id, url }));
-    } catch { setError("Card preview nahi ban saka."); }
+    } catch { setError("Couldn't create the preview."); }
   };
 
   const load = useCallback(async () => {
@@ -62,6 +62,13 @@ export default function OrdersDashboard() {
     } catch (e) { setError(msg(e)); } finally { setBusy(""); }
   };
 
+  // notification se aaye (/orders?open=<id>) to wahi order khulta hai
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("open");
+    if (id) void Promise.resolve().then(() => show(id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const setStatus = async (status: OrderStatus) => {
     if (!open) return;
     setBusy("status");
@@ -78,7 +85,7 @@ export default function OrdersDashboard() {
     try {
       const { buildOrderPdf } = await import("./IdCardEditor");
       const missing = await buildOrderPdf(open);
-      setNote(`PDF ban gayi (${open.students.length} cards).${missing ? ` ${missing} cards mein photo nahi hai.` : ""}`);
+      setNote(`PDF ready (${open.students.length} cards).${missing ? ` ${missing} cards have no photo.` : ""}`);
     } catch (e) { setError(msg(e)); } finally { setBusy(""); }
   };
 
@@ -112,7 +119,7 @@ export default function OrdersDashboard() {
   };
 
   const copyLink = async (id: string) => {
-    try { await navigator.clipboard.writeText(`${window.location.origin}/s/${id}`); setNote("School link copy ho gaya."); } catch { setError("Copy nahi ho saka."); }
+    try { await navigator.clipboard.writeText(`${window.location.origin}/s/${id}`); setNote("School link copied."); } catch { setError("Couldn't copy."); }
   };
 
   return (
@@ -140,7 +147,7 @@ export default function OrdersDashboard() {
                 <span className={`rounded-full px-3 py-1 text-xs font-bold ${BADGE[open.status]}`}>{STATUS_LABEL[open.status]}</span>
               </div>
               {open.editedAfterSubmitAt && (
-                <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-800">School ne submit ke baad changes kiye ({when(open.editedAfterSubmitAt)}). Niche latest details hain — print se pehle PDF dobara banayein.</p>
+                <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-800">Changed after submit ({when(open.editedAfterSubmitAt)}). Create the PDF again.</p>
               )}
 
               <div className="mt-4 flex flex-wrap gap-2">
@@ -165,9 +172,9 @@ export default function OrdersDashboard() {
 
               {preview && (
                 <figure className="mt-6">
-                  <figcaption className="mb-2 text-xs font-bold uppercase tracking-widest text-[#5b6b94]">Yahi design print hoga (doosra card dekhne ke liye student par click karein)</figcaption>
+                  <figcaption className="mb-2 text-xs font-bold uppercase tracking-widest text-[#5b6b94]">Print preview</figcaption>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={preview.url} alt="Selected student ka ID card" className="max-h-[420px] max-w-full rounded-xl border border-[#e3e9f7] shadow" />
+                  <img src={preview.url} alt="Selected student's ID card" className="max-h-[420px] max-w-full rounded-xl border border-[#e3e9f7] shadow" />
                 </figure>
               )}
 
@@ -183,16 +190,16 @@ export default function OrdersDashboard() {
                     ))}
                   </tbody>
                 </table>
-                {!open.students.length && <p className="py-8 text-center text-[#5b6b94]">School ne abhi tak koi student add nahi kiya.</p>}
+                {!open.students.length && <p className="py-8 text-center text-[#5b6b94]">No students added yet.</p>}
               </div>
             </div>
           </section>
         ) : (
           <section>
             <h1 className="text-2xl font-extrabold">ID card orders</h1>
-            <p className="mt-1 text-sm text-[#5b6b94]">{role === "admin" ? "Admin view: sabhi orders." : "Aapke demo mein banaye hue orders."}</p>
+            <p className="mt-1 text-sm text-[#5b6b94]">{role === "admin" ? "All orders" : "Your demo orders"}</p>
             {orders === null && <p className="py-16 text-center text-[#5b6b94]">Loading…</p>}
-            {orders && !orders.length && !error && <p className="py-16 text-center text-[#5b6b94]">Abhi koi order nahi hai. ID Card editor mein design karke &quot;Send&quot; dabayein.</p>}
+            {orders && !orders.length && !error && <p className="py-16 text-center text-[#5b6b94]">No orders yet.</p>}
             <ul className="mt-4 grid gap-3">
               {orders?.map((o) => (
                 <li key={o.id}>

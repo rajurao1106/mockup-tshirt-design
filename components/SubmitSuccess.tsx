@@ -48,7 +48,7 @@ export default function SubmitSuccess({ name, photo }: { name: string; photo?: s
 
       <div role="status" className="sx-text mt-10 max-w-sm">
         <h1 className="text-2xl font-extrabold">Dhanyavaad, {name}!</h1>
-        <p className="mt-2 text-base text-[#c3c5da]">Aapki details submit ho gayi hain. Ab aapka ID card printing ke liye taiyar hoga.</p>
+        <p className="mt-2 text-base text-[#c3c5da]">Your details are submitted.</p>
       </div>
     </main>
   );

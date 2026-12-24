@@ -750,27 +750,27 @@ export default function Mockwear({
     const phone = orderPhone.trim();
     const quantity = Number(orderQty);
     if (!name || !phone) {
-      showToast("Name aur phone number zaroori hain");
+      showToast("Name and phone number are required");
       return;
     }
     if (fulfillment === "delivery" && !orderAddress.trim()) {
-      showToast("Delivery address zaroori hai");
+      showToast("Delivery address is required");
       return;
     }
     if (!Number.isInteger(quantity) || quantity < 1) {
-      showToast("Quantity valid number mein bharein");
+      showToast("Enter a valid quantity");
       return;
     }
     const engine = eng.current;
     const sideViews = engine?.exportSideViews();
     if (!sideViews) {
-      showToast("Mockup abhi ready nahi hai");
+      showToast("Mockup isn't ready yet");
       return;
     }
     const originalArtworks = engine?.getOriginalImages() ?? [];
     const whatsappWindow = window.open("about:blank", "_blank");
     if (!whatsappWindow) {
-      showToast("WhatsApp kholne ke liye browser popups allow karein");
+      showToast("Allow pop-ups to open WhatsApp");
       return;
     }
     whatsappWindow.opener = null;
@@ -831,9 +831,9 @@ export default function Mockwear({
       whatsappWindow.close();
       const message = error instanceof Error ? error.message : "";
       if (message.includes("whitelisted for unsigned uploads")) {
-        showToast("Preset unsigned whitelist nahi hai. Cloudinary Settings > Upload presets mein preset Unsigned karein.");
+        showToast("Set the Cloudinary upload preset to Unsigned.");
       } else if (message.includes("must be configured")) {
-        showToast("Mockup aur original images bhejne ke liye Cloudinary upload setup zaroori hai");
+        showToast("Cloudinary upload setup is required to send images");
       } else {
         showToast(`Cloudinary error: ${message || "Image upload failed"}`);
       }
@@ -981,7 +981,7 @@ export default function Mockwear({
                 setSheet(null);
                 setAsidePanel(null);
                 setDesignsOpen(true);
-                showToast(`${type.label} selected. Ab design chunein`);
+                showToast(`${type.label} selected. Now choose a design`);
               }}
               className={`flex flex-col items-center gap-1.5 rounded-2xl border p-2.5 transition ${
                 shirtType === type.id
@@ -1002,7 +1002,7 @@ export default function Mockwear({
         >
           <span className="mx-auto block size-14 text-[#c9a8ff]"><ProductIcon id="idcard" /></span>
           <span className="mt-2 block text-center text-sm font-bold text-white">Open 3D card editor</span>
-          <span className="mt-1 block text-center text-xs text-[#b8b9cc]">Edit details, add images, and download</span>
+
         </button>
       ) : product === "lanyard" ? (
         <button
@@ -1012,7 +1012,7 @@ export default function Mockwear({
         >
           <span className="mx-auto block size-14 text-[#c9a8ff]"><ProductIcon id="lanyard" /></span>
           <span className="mt-2 block text-center text-sm font-bold text-white">Open 3D lanyard editor</span>
-          <span className="mt-1 block text-center text-xs text-[#b8b9cc]">Pick a design, add company name &amp; logo, and download</span>
+
         </button>
       ) : product === "flex" ? (
         <div className="grid grid-cols-2 gap-2.5">
@@ -1041,7 +1041,7 @@ export default function Mockwear({
         <div className="rounded-2xl border border-dashed border-[#34364a] bg-[#171927] p-6 text-center">
           <span className="mx-auto block size-16 text-[#c9a8ff]"><ProductIcon id={product} /></span>
           <p className="mt-3 text-sm font-bold">{PRODUCTS.find((item) => item.id === product)?.label}</p>
-          <p className="mt-1 text-xs text-[#9092a8]">Is product ke types jaldi aa rahe hain.</p>
+          <p className="mt-1 text-xs text-[#9092a8]">Coming soon.</p>
         </div>
       )}
     </div>
@@ -1521,7 +1521,7 @@ export default function Mockwear({
                   {designsOpen ? "Design Library" : asidePanel === "types" ? (product === "tshirt" ? "T-Shirt types" : product === "flex" ? "Flag types" : product ? PRODUCTS.find((item) => item.id === product)?.label ?? "Products" : "Products") : asidePanel === "color" ? "Shirt color" : asidePanel === "add" ? "Add design" : "Add text"}
                 </h2>
                 <p className="text-[10px] text-[#9092a8]">
-                  {designsOpen ? `${catalog.length} designs available` : asidePanel === "types" ? (product === null ? "Pehle product chunein" : product === "tshirt" ? "Shirt type chunein, phir design" : product === "flex" ? "Flag type chunein, phir design" : "Coming soon") : asidePanel === "color" ? "Choose a color for your shirt" : asidePanel === "add" ? "Upload custom artwork" : "Personalize your shirt"}
+                  {designsOpen ? `${catalog.length} designs available` : asidePanel === "types" ? (product === null ? "Choose a product" : product === "tshirt" ? "Choose a shirt type" : product === "flex" ? "Choose a flag type" : "Coming soon") : asidePanel === "color" ? "Choose a color for your shirt" : asidePanel === "add" ? "Upload custom artwork" : "Personalize your shirt"}
                 </p>
               </div>
               <IconBtn
@@ -1633,7 +1633,7 @@ export default function Mockwear({
 
             {sheet === "saved" && (
               <div className="space-y-3">
-                <p className="text-xs leading-relaxed text-[#aaa99f]">Saved designs are kept in this browser. You can reopen them here later.</p>
+
                 <div className="flex gap-2">
                   <input
                     className={`${input} min-w-0 flex-1`}
@@ -1683,15 +1683,12 @@ export default function Mockwear({
 
             {sheet === "help" && (
               <div className="space-y-3 text-sm text-[#c3c4d5]">
-                <p>Choose a design from the library or upload your own artwork, then drag it into position on the shirt.</p>
-                <p>Select artwork to align, resize, rotate, lock, duplicate, or delete it in the Design Placement panel.</p>
-                <p>Use Front and Back to edit each side. Save Design stores your work in this browser.</p>
+
               </div>
             )}
 
             {sheet === "edit" && (
               <div>
-                {!sel && <p className="text-xs text-[#9a9a90]">Select a design in the placement box to edit it.</p>}
 
                 {sel?.kind === "text" && (
                   <>
@@ -1743,7 +1740,7 @@ export default function Mockwear({
             {sheet === "order" && (
               <div className="space-y-3">
                 <p className="text-xs leading-relaxed text-[#aaa99f]">
-                  Front aur back ke 3D previews aur shirt par use ki gayi original image(s) ke links owner ko WhatsApp par bheje jayenge. Owner call confirmation ke baad delivery ya shop pickup confirm karega.
+                  Your previews and artwork will be sent on WhatsApp. The owner will call to confirm.
                 </p>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <input
@@ -1838,7 +1835,7 @@ export default function Mockwear({
             <div className="mb-5 flex items-center justify-between border-b border-[#26283b] pb-3">
               <div>
                 <h2 id="try-on-title" className="text-base font-bold">AI Try-On</h2>
-                <p className="mt-1 text-xs text-[#9a9a90]">Preview your shirt design on your photo.</p>
+
               </div>
               <IconBtn title="Close AI Try-On" onClick={closeTryOn}>
                 <X aria-hidden="true" className="size-4" />
@@ -1862,7 +1859,7 @@ export default function Mockwear({
                   </div>
                 </div>
                 <p className="mt-3 text-center text-xs leading-relaxed text-[#aaa99f]">
-                  AI preview – actual product fit aur print thoda alag ho sakta hai.
+                  AI preview. The actual product may differ.
                 </p>
                 <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                   <button type="button" onClick={() => void generateTryOn()} disabled={tryOnBusy} className={`${btn} flex items-center justify-center gap-2`}>
@@ -1914,7 +1911,7 @@ export default function Mockwear({
                     onChange={(event) => setTryOnConsent(event.target.checked)}
                     className="mt-0.5 size-4 shrink-0 accent-[#8d4bff]"
                   />
-                  <span>Main apni photo AI se process karne ki permission deta hoon.</span>
+                  <span>I allow AI to process my photo.</span>
                 </label>
                 {tryOnError && <p role="alert" className="rounded-lg bg-red-950/60 px-3 py-2 text-xs text-red-200">{tryOnError}</p>}
                 <p className="text-[11px] leading-relaxed text-[#8f91a5]">Your photo is only processed for this request and is not saved by this app.</p>

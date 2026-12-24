@@ -4,12 +4,13 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { notFound, useRouter } from "next/navigation";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
-import { ArrowRight, Bell, Flag, Headphones, Heart, House, IdCard, LayoutGrid, List, Medal, Moon, Search, Shirt } from "lucide-react";
+import { ArrowRight, Flag, Headphones, Heart, House, IdCard, LayoutGrid, List, Medal, Moon, Search, Shirt } from "lucide-react";
 import { ORG_TYPES } from "@/lib/orgTypes";
 import { ORG_ICONS } from "./orgIcons";
 import { SHIRT_TYPES, ShirtTypeIcon, type ShirtTypeId } from "./shirtTypes";
 import { FLAG_TYPES, type FlagTypeId } from "./flagTypes";
 import TemplatePicker from "./TemplatePicker";
+import OrderBell from "./OrderBell";
 
 const Loading = () => <div className="grid min-h-screen place-items-center bg-[#090a14] text-sm text-[#9699af]">Loading…</div>;
 // three.js / fabric.js sirf browser mein chalte hain, isliye editors client par hi load hote hain
@@ -99,7 +100,7 @@ export default function HomePage({ categorySlug, itemKey }: { categorySlug?: str
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortId>("popular");
   const [layout, setLayout] = useState<"grid" | "list">("grid");
-  const [panel, setPanel] = useState<"help" | "bell" | null>(null);
+  const [panel, setPanel] = useState<"help" | null>(null);
   const dark = useStored("theme") === "dark";
   const favRaw = useStored("favourites");
   const favs = useMemo(() => favRaw.split(",").filter(Boolean), [favRaw]);
@@ -134,32 +135,33 @@ export default function HomePage({ categorySlug, itemKey }: { categorySlug?: str
   const isIdCards = category === "idcard";
 
   return (
-    <div className={`${dark ? DARK : LIGHT} min-h-screen bg-[var(--bg)] font-sans text-[var(--text)] lg:grid lg:grid-cols-[260px_minmax(0,1fr)]`}>
+    <div className={`${dark ? DARK : LIGHT} min-h-screen bg-[var(--bg)] font-sans text-[var(--text)] lg:grid lg:grid-cols-[232px_minmax(0,1fr)]`}>
       {/* ---------------- sidebar ---------------- */}
       <aside className="flex flex-col gap-4 border-b border-[var(--line)] bg-[var(--panel)] p-4 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto lg:border-b-0 lg:border-r">
-        <div className="px-2 text-4xl font-extrabold tracking-tight">Solvit<span className="text-[#ff7a00]">Up</span></div>
+        <div className="px-2 text-2xl font-bold tracking-tight">Solvit<span className="text-[#ff7a00]">Up</span></div>
         <nav aria-label="Product categories" className="hidden space-y-1 lg:block">
-          <Link href="/mockups" className="flex w-full items-center gap-4 rounded-xl bg-[#0a63e0] px-4 py-3.5 font-semibold text-white">
-            <House className="size-6" aria-hidden="true" /> Dashboard
+          <Link href="/mockups" className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-[var(--soft)] ${category === "all" ? "bg-[var(--soft)] font-semibold" : ""}`}>
+            <House className="size-[18px]" aria-hidden="true" /> Dashboard
           </Link>
-          {CATEGORIES.map(({ id, side, Icon }) => (
+          {CATEGORIES.filter((c) => c.id !== "all").map(({ id, side, Icon }) => (
             <Link key={id} href={catHref(id)} aria-current={category === id ? "page" : undefined}
-              className={`flex w-full items-center gap-4 rounded-xl px-4 py-3 text-left hover:bg-[var(--soft)] ${category === id ? "bg-[var(--soft)] font-semibold" : ""}`}>
-              <Icon className="size-6" aria-hidden="true" />
+              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-[var(--soft)] ${category === id ? "bg-[var(--soft)] font-semibold" : ""}`}>
+              <Icon className="size-[18px]" aria-hidden="true" />
               <span className="flex-1">{side}</span>
-              <span className="grid size-8 place-items-center rounded-full bg-[var(--soft)] text-sm text-[#2f7df4]">{count(id)}</span>
+              <span className="text-xs text-[var(--muted)]">{count(id)}</span>
             </Link>
           ))}
         </nav>
         <div className="flex flex-wrap items-center justify-between gap-2 lg:block lg:space-y-1 lg:border-t lg:border-[var(--line)] lg:pt-4">
-          <button type="button" aria-expanded={panel === "help"} onClick={() => setPanel(panel === "help" ? null : "help")} className="flex items-center gap-4 px-4 py-2">
-            <Headphones className="size-6" aria-hidden="true" /> Help &amp; Support
+          <OrderBell />
+          <button type="button" aria-expanded={panel === "help"} onClick={() => setPanel(panel === "help" ? null : "help")} className="flex items-center gap-3 px-3 py-2 text-sm">
+            <Headphones className="size-[18px]" aria-hidden="true" /> Help &amp; Support
           </button>
-          <button type="button" role="switch" aria-checked={dark} onClick={() => write("theme", dark ? "light" : "dark")} className="flex items-center gap-4 px-4 py-2 lg:w-full">
-            <Moon className="size-6" aria-hidden="true" /> <span className="flex-1 text-left">Dark Mode</span>
-            <span className={`flex h-7 w-12 rounded-full p-1 transition ${dark ? "justify-end bg-[#0a63e0]" : "justify-start bg-slate-300"}`}><span className="size-5 rounded-full bg-white" /></span>
+          <button type="button" role="switch" aria-checked={dark} onClick={() => write("theme", dark ? "light" : "dark")} className="flex items-center gap-3 whitespace-nowrap px-3 py-2 text-sm lg:w-full">
+            <Moon className="size-[18px]" aria-hidden="true" /> <span className="flex-1 text-left">Dark Mode</span>
+            <span className={`flex h-5 w-9 rounded-full p-0.5 transition ${dark ? "justify-end bg-[#0a63e0]" : "justify-start bg-slate-300"}`}><span className="size-4 rounded-full bg-white" /></span>
           </button>
-          {panel === "help" && <p className="w-full px-4 text-sm text-[var(--muted)]">Product card kholo, design lagao aur preview dekho.</p>}
+
         </div>
         <div className={`${BOX} mt-auto hidden items-center gap-3 rounded-2xl p-3 lg:flex`}>
           <span className="grid size-11 place-items-center rounded-full bg-[#0a63e0] font-bold text-white">G</span>
@@ -168,32 +170,16 @@ export default function HomePage({ categorySlug, itemKey }: { categorySlug?: str
       </aside>
 
       {/* ---------------- content ---------------- */}
-      <main className="p-4 sm:p-7">
-        <div className="mb-6 flex items-center justify-between gap-3">
-          <label className={`${BOX} flex h-14 w-full max-w-xl items-center gap-3 rounded-full px-5 focus-within:border-[#0a63e0]`}>
-            <Search className="size-6 text-[var(--muted)]" aria-hidden="true" />
+      <main className="p-4 sm:p-5">
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <h1 className="text-xl font-semibold">{CATEGORIES.find((c) => c.id === category)?.side}</h1>
+          <label className={`${BOX} flex h-11 w-full sm:ml-auto sm:w-72 items-center gap-3 rounded-lg px-3 text-sm focus-within:border-[#0a63e0]`}>
+            <Search className="size-[18px] text-[var(--muted)]" aria-hidden="true" />
             <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search products, mockups..." aria-label="Search products" className="w-full bg-transparent outline-none" />
           </label>
-          <div className="relative">
-            <button type="button" aria-label="Notifications" aria-expanded={panel === "bell"} onClick={() => setPanel(panel === "bell" ? null : "bell")} className={`${BOX} grid size-14 place-items-center rounded-full`}>
-              <Bell className="size-6" />
-            </button>
-            {panel === "bell" && <p className={`${BOX} absolute right-0 top-16 z-20 w-52 rounded-xl p-4 text-sm shadow-lg`}>Koi nayi notification nahi hai.</p>}
-          </div>
-        </div>
-
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex max-w-full flex-wrap gap-3">
-            {!isIdCards && CATEGORIES.map(({ id, label, Icon }) => (
-                <Link key={id} href={catHref(id)} aria-current={category === id ? "page" : undefined}
-                  className={`flex shrink-0 items-center gap-2.5 rounded-full px-5 py-3 font-medium ${category === id ? "bg-[#0b3285] text-white" : BOX}`}>
-                  <Icon className="size-5" aria-hidden="true" /> {label}
-                </Link>
-            ))}
-          </div>
-          <div className="ml-auto flex items-center gap-3">
+          <div className="flex items-center gap-3">
             {!isIdCards && (
-              <label className={`${BOX} flex h-12 items-center gap-2 rounded-full px-5`}>
+              <label className={`${BOX} flex h-10 items-center gap-2 rounded-lg px-3 text-sm`}>
                 Sort by:
                 <select value={sort} onChange={(e) => setSort(e.target.value as SortId)} className="bg-[var(--panel)] outline-none">
                   <option value="popular">Popular</option>
@@ -202,25 +188,34 @@ export default function HomePage({ categorySlug, itemKey }: { categorySlug?: str
                 </select>
               </label>
             )}
-            <div className={`${BOX} flex gap-1 rounded-2xl p-1`}>
+            <div className={`${BOX} flex gap-1 rounded-lg p-1`}>
               {([["grid", LayoutGrid], ["list", List]] as const).map(([id, Icon]) => (
                 <button key={id} type="button" aria-label={`${id} view`} aria-pressed={layout === id} onClick={() => setLayout(id)}
-                  className={`grid size-10 place-items-center rounded-xl ${layout === id ? "bg-[#0a63e0] text-white" : ""}`}><Icon className="size-5" /></button>
+                  className={`grid size-8 place-items-center rounded-md ${layout === id ? "bg-[#0a63e0] text-white" : ""}`}><Icon className="size-5" /></button>
               ))}
             </div>
           </div>
         </div>
 
+        {!isIdCards && (
+          <div className="mb-4 flex max-w-full flex-wrap gap-2">
+            {CATEGORIES.map(({ id, label, Icon }) => (
+                <Link key={id} href={catHref(id)} aria-current={category === id ? "page" : undefined}
+                  className={`flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium ${category === id ? "bg-[#0a63e0] text-white" : BOX}`}>
+                  <Icon className="size-5" aria-hidden="true" /> {label}
+                </Link>
+            ))}
+          </div>
+        )}
+
         <ul className={grid ? `grid grid-cols-2 gap-4 md:grid-cols-3 ${isIdCards ? "xl:grid-cols-4" : "xl:grid-cols-5"}` : "space-y-3"}>
           {isIdCards && orgs.map(({ id, label, Icon }) => (
-            <li key={id} className={`${BOX} relative rounded-3xl shadow-[0_6px_22px_rgba(37,99,235,0.09)] transition hover:border-[#0a63e0]`}>
+            <li key={id} className={`${BOX} relative rounded-xl transition hover:border-[#0a63e0]`}>
               <Link href={`/mockups/organization/${id}`} aria-label={`Open ${label} ID cards`} className={`flex w-full text-left ${grid ? "h-full flex-col p-4" : "items-center gap-4 p-3"}`}>
-                <span className={`grid place-items-center ${grid ? "aspect-square w-full" : "size-20 shrink-0"}`}>
-                  <span className="grid size-[55%] min-h-14 min-w-14 place-items-center rounded-3xl bg-[var(--soft)] text-[#2f7df4]"><Icon className="size-1/2" aria-hidden="true" /></span>
-                </span>
-                <span className={`flex items-center justify-between gap-2 ${grid ? "mt-auto pt-2" : "flex-1"}`}>
-                  <span><b className="block text-[15px] leading-snug">{label}</b><span className="text-sm text-[var(--muted)]">ID Cards</span></span>
-                  <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#ff8a00] text-white"><ArrowRight className="size-5" aria-hidden="true" /></span>
+                <span className={`grid size-11 shrink-0 place-items-center rounded-lg bg-[var(--soft)] text-[#2f7df4] ${grid ? "mb-4" : ""}`}><Icon className="size-5" aria-hidden="true" /></span>
+                <span className="flex flex-1 items-end justify-between gap-2">
+                  <span><b className="block text-sm font-semibold leading-snug">{label}</b><span className="text-xs text-[var(--muted)]">ID Cards</span></span>
+                  <ArrowRight className="size-4 shrink-0 text-[var(--muted)]" aria-hidden="true" />
                 </span>
               </Link>
             </li>
@@ -228,12 +223,12 @@ export default function HomePage({ categorySlug, itemKey }: { categorySlug?: str
           {!isIdCards && list.map((item) => {
             const fav = favs.includes(item.key);
             return (
-              <li key={item.key} className={`${BOX} relative rounded-3xl shadow-[0_6px_22px_rgba(37,99,235,0.09)] transition hover:border-[#0a63e0]`}>
+              <li key={item.key} className={`${BOX} relative rounded-xl transition hover:border-[#0a63e0]`}>
                 <Link href={editorHref(item.key)} aria-label={`Open ${item.label} editor`} className={`flex w-full text-left ${grid ? "h-full flex-col p-4" : "items-center gap-4 p-3 pr-14"}`}>
                   <span className={`grid place-items-center ${grid ? "aspect-square w-full pt-6" : "size-20 shrink-0"}`}><Art item={item} /></span>
                   <span className={`flex items-center justify-between gap-2 ${grid ? "mt-auto pt-2" : "flex-1"}`}>
-                    <span><b className="block text-[15px] leading-snug">{item.label}</b><span className="text-sm text-[var(--muted)]">{KIND_LABEL[item.kind]}</span></span>
-                    <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[#ff8a00] text-white"><ArrowRight className="size-5" aria-hidden="true" /></span>
+                    <span><b className="block text-sm font-semibold leading-snug">{item.label}</b><span className="text-sm text-[var(--muted)]">{KIND_LABEL[item.kind]}</span></span>
+                    <ArrowRight className="size-4 shrink-0 text-[var(--muted)]" aria-hidden="true" />
                   </span>
                 </Link>
                 {grid && <span className="pointer-events-none absolute left-3 top-3 rounded-full border border-[var(--line)] px-2.5 py-1 text-xs font-bold text-[#2f7df4]">3D+</span>}
@@ -244,7 +239,7 @@ export default function HomePage({ categorySlug, itemKey }: { categorySlug?: str
             );
           })}
         </ul>
-        {(isIdCards ? orgs.length === 0 : list.length === 0) && <p className="py-20 text-center text-[var(--muted)]">Koi product nahi mila. Search ya category badal kar dekhein.</p>}
+        {(isIdCards ? orgs.length === 0 : list.length === 0) && <p className="py-20 text-center text-[var(--muted)]">No products found.</p>}
       </main>
     </div>
   );
