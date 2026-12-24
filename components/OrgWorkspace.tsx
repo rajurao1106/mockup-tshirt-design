@@ -104,7 +104,7 @@ export default function OrgWorkspace({ orgType }: { orgType: string }) {
       {/* ---------------- right ---------------- */}
       <main className="min-w-0 p-4 sm:p-5">
         {ordersView ? (
-          <OrgOrders orgs={orgs} allOrgs={data.orgs} />
+          <OrgOrders />
         ) : creating ? (
           // Create Template: pehle wala ID Card Designer, isi panel ke andar. "Save template" se design is organization type me save hota hai
           <div className="h-[calc(100vh-2.5rem)] min-h-[680px]">
